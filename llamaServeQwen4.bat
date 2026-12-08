@@ -55,6 +55,7 @@ if not exist "%LLAMA_MODEL%" (
     --min-p 0.0 ^
     --repeat-penalty 1.0 ^
     --presence-penalty 0.0 ^
+    --sleep-idle-seconds -1 ^
     --alias local-model
 
 endlocal
