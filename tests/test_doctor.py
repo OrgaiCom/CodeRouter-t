@@ -1535,7 +1535,7 @@ async def test_reasoning_leak_detects_content_embedded_think(
 ) -> None:
     """``<think>...</think>`` in content when no strip_thinking configured
     → NEEDS_TUNING with a providers.yaml output_filters patch."""
-    provider = _oa_provider()  # default: output_filters=[]
+    provider = _oa_provider()  # default: output_filters=[repair_simplified_chinese]
     # auth probe
     httpx_mock.add_response(
         url="http://localhost:8080/v1/chat/completions",
@@ -1635,6 +1635,75 @@ async def test_reasoning_leak_silent_when_filter_already_configured(
     report = await check_model(_config_for([provider]), provider.name, registry=_empty_registry())
     leak = _probes_by_name(report.results)["reasoning-leak"]
     assert leak.verdict == ProbeVerdict.OK
+
+
+@pytest.mark.asyncio
+async def test_reasoning_leak_detects_simplified_chinese_in_content(
+    httpx_mock: HTTPXMock,
+) -> None:
+    """Simplified-Chinese glyphs in content with an explicit chain that
+    lacks ``repair_simplified_chinese`` → NEEDS_TUNING with the filter
+    appended to (not replacing) the configured chain."""
+    provider = _oa_provider()
+    provider.output_filters = ["strip_thinking"]
+    httpx_mock.add_response(
+        url="http://localhost:8080/v1/chat/completions",
+        method="POST",
+        status_code=200,
+        json=_openai_ok_response(content="PONG"),
+    )
+    httpx_mock.add_response(
+        url="http://localhost:8080/v1/chat/completions",
+        method="POST",
+        status_code=200,
+        json=_openai_ok_response(content="nothing"),
+    )
+    httpx_mock.add_response(
+        url="http://localhost:8080/v1/chat/completions",
+        method="POST",
+        status_code=200,
+        json=_openai_ok_response(content="开发复杂设定"),
+    )
+
+    report = await check_model(_config_for([provider]), provider.name, registry=_empty_registry())
+    leak = _probes_by_name(report.results)["reasoning-leak"]
+    assert leak.verdict == ProbeVerdict.NEEDS_TUNING
+    assert "simplified-Chinese" in leak.detail
+    assert "开发" in leak.detail
+    assert "repair_simplified_chinese" in (leak.suggested_patch or "")
+    assert "strip_thinking" in (leak.suggested_patch or "")
+
+
+@pytest.mark.asyncio
+async def test_reasoning_leak_simplified_silent_with_default_chain(
+    httpx_mock: HTTPXMock,
+) -> None:
+    """Default chain already carries ``repair_simplified_chinese`` →
+    simplified glyphs in content need no tuning (fall through to OK)."""
+    provider = _oa_provider()  # default: output_filters=[repair_simplified_chinese]
+    httpx_mock.add_response(
+        url="http://localhost:8080/v1/chat/completions",
+        method="POST",
+        status_code=200,
+        json=_openai_ok_response(content="PONG"),
+    )
+    httpx_mock.add_response(
+        url="http://localhost:8080/v1/chat/completions",
+        method="POST",
+        status_code=200,
+        json=_openai_ok_response(content="nothing"),
+    )
+    httpx_mock.add_response(
+        url="http://localhost:8080/v1/chat/completions",
+        method="POST",
+        status_code=200,
+        json=_openai_ok_response(content="开发复杂设定"),
+    )
+
+    report = await check_model(_config_for([provider]), provider.name, registry=_empty_registry())
+    leak = _probes_by_name(report.results)["reasoning-leak"]
+    assert leak.verdict == ProbeVerdict.OK
+    assert leak.suggested_patch is None
 
 
 # ---------------------------------------------------------------------------

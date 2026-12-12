@@ -9,6 +9,7 @@ from coderouter.output_filters import (
     KNOWN_FILTERS,
     RepairSimplifiedChineseFilter,
     apply_output_filters,
+    simplified_chinese_sources_in,
 )
 
 
@@ -67,6 +68,42 @@ def test_repair_flushes_incomplete_ambiguous_prefix_at_eof() -> None:
     assert repair.modified is False
 
 
+def _filter_with_phrases(phrases: dict[str, str]) -> RepairSimplifiedChineseFilter:
+    """Filter with a swapped-in phrase table (longest-match boundary tests)."""
+    repair = RepairSimplifiedChineseFilter()
+    repair._phrases = dict(phrases)
+    repair._phrase_prefixes = frozenset(
+        source[:length] for source in phrases for length in range(1, len(source))
+    )
+    repair._max_phrase_len = max(map(len, phrases))
+    return repair
+
+
+def test_longer_phrase_wins_over_shorter_match_across_chunks() -> None:
+    """A held chunk ending in a shorter phrase that prefixes a longer one
+    must not be emitted until the next chunk decides."""
+    repair = _filter_with_phrases({"开发": "開発", "开发机": "開発機"})
+    assert repair.feed("开发") == ""
+    assert repair.feed("机", eof=True) == "開発機"
+
+
+def test_shorter_phrase_emitted_when_longer_candidate_fails() -> None:
+    repair = _filter_with_phrases({"开发": "開発", "开发机": "開発機"})
+    assert repair.feed("开发") == ""
+    assert repair.feed("x", eof=True) == "開発x"
+
+
+def test_shorter_phrase_held_by_longer_prefix_flushed_at_eof() -> None:
+    repair = _filter_with_phrases({"开发": "開発", "开发机": "開発機"})
+    assert repair.feed("开发") == ""
+    assert repair.feed("", eof=True) == "開発"
+
+
+def test_simplified_sources_in_reports_would_rewrite_sources() -> None:
+    assert simplified_chinese_sources_in("开发气网x") == ["开发", "气", "网"]
+    assert simplified_chinese_sources_in("開発気網") == []
+
+
 def test_repair_flushes_safe_character_phrase_prefix_at_eof() -> None:
     """``开`` heads the phrase ``开发`` but also maps 1:1 to ``開`` on its own."""
     repair = RepairSimplifiedChineseFilter()
@@ -98,3 +135,52 @@ def test_character_sources_do_not_collide_with_cp932_except_documented_four() ->
         except UnicodeEncodeError:
             continue
         raise AssertionError(f"safe character mapping source is encodable in cp932: {source!r}")
+
+
+def test_character_sources_do_not_collide_with_euc_jp_except_documented() -> None:
+    """``euc_jp`` also encodes the JIS X 0212 supplementary kanji set, where
+    seven frequent Simplified glyphs (``构``/``确``/``离``/``运``/``启``/
+    ``响``/``迁``, Japanese forms ``構``/``確``/``離``/``運``/``啓``/``響``/
+    ``遷``) are assigned codepoints. Together with the four JIS X 0208
+    exceptions above they are the complete documented exception set:
+    every other source must remain unencodable in ``euc_jp`` as well. The
+    guaranteed Japanese repertoire is JIS X 0208 (cp932); this test pins
+    the wider ``euc_jp`` surface so new entries cannot silently enter it.
+    """
+    data = json.loads(
+        files("coderouter.data").joinpath("simplified_to_japanese.json").read_text("utf-8")
+    )
+    documented = {"气", "网", "坏", "广", "构", "确", "离", "运", "启", "响", "迁"}
+    assert documented <= set(data["chars"])
+    for source in documented:
+        source.encode("euc_jp")  # the documented exceptions must stay narrow & real
+    for source in data["chars"]:
+        if source in documented:
+            continue
+        try:
+            source.encode("euc_jp")
+        except UnicodeEncodeError:
+            continue
+        raise AssertionError(f"safe character mapping source is encodable in euc_jp: {source!r}")
+
+
+def test_phrase_dictionary_shape_and_japanese_replacements() -> None:
+    """Phrase keys are >= 2 chars and replacements are Japanese-form strings
+    (cp932-encodable). Four keys (``基准``/``并列``/``并行``/``合并``) are
+    themselves cp932-encodable because their glyphs are shared with
+    Japanese — those entries are intentional normalization, pinned here so
+    the encodable set cannot grow unnoticed."""
+    data = json.loads(
+        files("coderouter.data").joinpath("simplified_to_japanese.json").read_text("utf-8")
+    )
+    assert all(len(source) >= 2 for source in data["phrases"])
+    for replacement in data["phrases"].values():
+        replacement.encode("cp932")
+    encodable = set()
+    for source in data["phrases"]:
+        try:
+            source.encode("cp932")
+        except UnicodeEncodeError:
+            continue
+        encodable.add(source)
+    assert encodable == {"基准", "并列", "并行", "合并"}

@@ -75,7 +75,7 @@ from coderouter.config.capability_registry import (
 from coderouter.config.loader import resolve_api_key
 from coderouter.config.schemas import CodeRouterConfig, ProviderConfig
 from coderouter.messages import tr
-from coderouter.output_filters import DEFAULT_STOP_MARKERS
+from coderouter.output_filters import DEFAULT_STOP_MARKERS, simplified_chinese_sources_in
 from coderouter.routing.capability import get_default_registry
 from coderouter.translation.tool_repair import repair_tool_calls_in_text
 
@@ -1493,6 +1493,12 @@ async def _probe_reasoning_leak(
        ``output_filters`` chain is the remediation. When the probe observes
        such markers AND the configured ``output_filters`` list does not
        cover them, a NEEDS_TUNING verdict emits a copy-paste YAML patch.
+       The same inspection also flags Simplified-Chinese glyphs the
+       ``repair_simplified_chinese`` filter would rewrite (task 9-2):
+       detection is opportunistic on this probe's one response (no extra
+       HTTP call and no dedicated probe), and providers that omit
+       ``output_filters`` already get the repair filter by default, so
+       they never trip it.
 
     Verdict priority: content-embedded leak dominates the reasoning-field
     observation (a NEEDS_TUNING from B overrides an informational OK from
@@ -1559,8 +1565,12 @@ async def _probe_reasoning_leak(
     configured_filters: list[str] = list(provider.output_filters)
     needs_strip_thinking = has_think and "strip_thinking" not in configured_filters
     needs_strip_markers = bool(leaked_markers) and "strip_stop_markers" not in configured_filters
+    simplified_sources = simplified_chinese_sources_in(content_text)
+    needs_repair = (
+        bool(simplified_sources) and "repair_simplified_chinese" not in configured_filters
+    )
 
-    if needs_strip_thinking or needs_strip_markers:
+    if needs_strip_thinking or needs_strip_markers or needs_repair:
         # Dominant signal — emit NEEDS_TUNING with a copy-paste patch
         # that adds exactly the filters that would have caught this
         # observation. A provider already running one filter and newly
@@ -1571,6 +1581,8 @@ async def _probe_reasoning_leak(
             recommended.append("strip_thinking")
         if needs_strip_markers:
             recommended.append("strip_stop_markers")
+        if needs_repair:
+            recommended.append("repair_simplified_chinese")
 
         # The patch must carry the WHOLE chain: --apply replaces the
         # list wholesale, so emitting only ``recommended`` would drop
@@ -1582,6 +1594,10 @@ async def _probe_reasoning_leak(
             found_desc.append("<think>...</think>")
         if leaked_markers:
             found_desc.append("stop markers " + ", ".join(repr(m) for m in leaked_markers))
+        if simplified_sources:
+            found_desc.append(
+                "simplified-Chinese glyphs " + ", ".join(repr(s) for s in simplified_sources[:8])
+            )
 
         return ProbeResult(
             name="reasoning-leak",

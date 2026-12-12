@@ -63,6 +63,7 @@ __all__ = [
     "StripThinkingFilter",
     "StripToolCallXmlFilter",
     "apply_output_filters",
+    "simplified_chinese_sources_in",
     "validate_output_filters",
 ]
 
@@ -589,7 +590,12 @@ class RepairSimplifiedChineseFilter:
     as ``发`` and ``复`` are handled exclusively by a longest-match phrase
     dictionary, preventing a single character from being guessed as Japanese.
     It buffers only a trailing proper phrase prefix, so normal text and safe
-    one-to-one mappings are emitted without streaming latency.
+    one-to-one mappings are emitted without streaming latency. The prefix
+    hold is checked before phrase matching: a shorter phrase that is itself
+    a proper prefix of a longer phrase must not be emitted at a chunk
+    boundary, or the longer match could never win. (The bundled dictionary
+    currently has only two-character phrases, where this cannot trigger,
+    but the loader accepts longer phrases.)
     """
 
     name = "repair_simplified_chinese"
@@ -604,10 +610,10 @@ class RepairSimplifiedChineseFilter:
             self._max_phrase_len,
         ) = _simplified_to_japanese_dictionary()
 
-    def _phrase_at_buffer_start(self) -> tuple[str, str] | None:
-        """Return the longest phrase matching the buffer prefix, if any."""
-        for length in range(min(self._max_phrase_len, len(self._buffer)), 1, -1):
-            source = self._buffer[:length]
+    def _phrase_at(self, buffer: str, pos: int) -> tuple[str, str] | None:
+        """Return the longest phrase matching ``buffer[pos:]``, if any."""
+        for length in range(min(self._max_phrase_len, len(buffer) - pos), 1, -1):
+            source = buffer[pos : pos + length]
             replacement = self._phrases.get(source)
             if replacement is not None:
                 return source, replacement
@@ -615,31 +621,71 @@ class RepairSimplifiedChineseFilter:
 
     def feed(self, text: str, *, eof: bool = False) -> str:
         """Repair text while retaining only incomplete phrase candidates."""
-        self._buffer += text
+        buffer = self._buffer + text
         out: list[str] = []
+        pos = 0
+        end = len(buffer)
 
-        while self._buffer:
-            match = self._phrase_at_buffer_start()
+        while pos < end:
+            # Hold before matching: if the remainder is a proper prefix of
+            # some phrase, a longer phrase may still complete in the next
+            # chunk and must win over any shorter match already present.
+            # A proper prefix is shorter than its phrase, so this can only
+            # happen when fewer than ``_max_phrase_len`` chars remain.
+            if (
+                not eof
+                and end - pos < self._max_phrase_len
+                and buffer[pos:] in self._phrase_prefixes
+            ):
+                break
+
+            match = self._phrase_at(buffer, pos)
             if match is not None:
                 source, replacement = match
                 out.append(replacement)
-                self._buffer = self._buffer[len(source) :]
+                pos += len(source)
                 self.modified = True
                 continue
 
-            if not eof and self._buffer in self._phrase_prefixes:
-                break
-
-            source = self._buffer[0]
+            source = buffer[pos]
             replacement = self._chars.get(source, source)
             out.append(replacement)
-            self._buffer = self._buffer[1:]
             if replacement != source:
                 self.modified = True
+            pos += 1
 
-        if eof:
-            self._buffer = ""
+        self._buffer = "" if eof else buffer[pos:]
         return "".join(out)
+
+
+def simplified_chinese_sources_in(text: str) -> list[str]:
+    """Return dictionary source strings present in ``text``, by first appearance.
+
+    Diagnostic counterpart to :class:`RepairSimplifiedChineseFilter` for
+    ``coderouter doctor``: scans left to right with the same longest-match
+    phrase rule as the filter and returns every source it would rewrite,
+    in order of appearance. Japanese text using only standard glyphs
+    returns an empty list.
+    """
+    phrases, chars, _prefixes, max_phrase_len = _simplified_to_japanese_dictionary()
+    found: list[str] = []
+    pos = 0
+    while pos < len(text):
+        matched = False
+        for length in range(min(max_phrase_len, len(text) - pos), 1, -1):
+            source = text[pos : pos + length]
+            if source in phrases:
+                found.append(source)
+                pos += length
+                matched = True
+                break
+        if matched:
+            continue
+        source = text[pos]
+        if source in chars:
+            found.append(source)
+        pos += 1
+    return found
 
 
 # ---------------------------------------------------------------------------

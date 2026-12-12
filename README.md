@@ -258,6 +258,7 @@ English: [Quickstart](./docs/start/quickstart.en.md) · [Usage guide](./docs/gui
 | 401 エラー | API キー未設定 / `.env` に `export` 忘れ | [§1](./docs/guides/troubleshooting.md#1-起動設定で踏みやすい-5-つの罠-v162-追加) |
 | 返信が空 / 意味不明 | Ollama の `num_ctx` が 2048 に切り詰め | [§3](./docs/guides/troubleshooting.md#3-ollama-初心者--サイレント失敗-5-症状-v07-c) |
 | `<think>` タグが漏れる | `output_filters: [strip_thinking]` を付ける | [§3](./docs/guides/troubleshooting.md#3-ollama-初心者--サイレント失敗-5-症状-v07-c) |
+| 中国語っぽい漢字（簡体字）が混ざる | `output_filters` 省略時は `repair_simplified_chinese` が既定ON。明示チェーン時は併記する（明示 `[]` で無効化） | `coderouter-t doctor --check-model` の reasoning-leak プローブが検知してパッチを提案 |
 | Claude Code でツール呼び出しがおかしい | tool-call 修復が効いてない | [§4](./docs/guides/troubleshooting.md#4-claude-code-連携で踏みやすい罠-v162-追加) |
 
 `http://localhost:8088/dashboard` を開いておくと、ほとんどの問題が見て 10 秒でわかります。

@@ -309,6 +309,20 @@ def test_output_filters_explicit_empty_list_disables_default_repair() -> None:
     assert p.output_filters == []
 
 
+def test_output_filters_explicit_list_replaces_default_repair() -> None:
+    """An explicit chain without ``repair_simplified_chinese`` does not gain
+    it implicitly — the default applies only when the field is omitted."""
+    from coderouter.config.schemas import ProviderConfig
+
+    p = ProviderConfig(
+        name="local",
+        base_url="http://localhost:11434/v1",
+        model="qwen2.5-coder:14b",
+        output_filters=["strip_thinking"],
+    )
+    assert p.output_filters == ["strip_thinking"]
+
+
 def test_output_filters_accepts_known_names() -> None:
     from coderouter.config.schemas import ProviderConfig
 

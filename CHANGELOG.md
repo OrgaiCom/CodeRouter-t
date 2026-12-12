@@ -9,6 +9,28 @@ are kept verbatim where the Japanese text itself is the subject).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **`repair_simplified_chinese` output filter (task 9-2).**
+  Repairs curated Simplified-Chinese glyphs in assistant text to Japanese
+  shinjitai forms (bundled phrase longest-match + safe 1:1 char dictionary;
+  no new dependencies; `tool_calls` / `tool_use` arguments are untouched).
+  The doctor reasoning-leak probe opportunistically flags such glyphs in
+  the upstream response and suggests adding the filter via `--apply`.
+
+### Changed
+
+- **Breaking: `output_filters` default.** Omitting `output_filters` now
+  defaults to `[repair_simplified_chinese]` instead of `[]`. An explicit
+  list replaces the default — include `repair_simplified_chinese` to keep
+  the repair alongside other filters — and an explicit `[]` disables it.
+  Providers that intentionally emit Simplified Chinese should set
+  `output_filters: []`.
+
+---
+
 ## [v2.16.0] — 2026-09-04 (JA<->EN translation layer, bilingual i18n, profile resolution + installer hardening)
 
 ### Added

@@ -788,6 +788,80 @@ async def test_anth_stream_repairs_phrase_split_across_deltas(
 
 
 @pytest.mark.asyncio
+async def test_anth_stream_repairs_simplified_chinese_by_default(
+    httpx_mock: HTTPXMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Anthropic streaming without an explicit chain gets repair by default."""
+    events = [
+        ("message_start", {"type": "message_start"}),
+        (
+            "content_block_start",
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            },
+        ),
+        (
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "开发と复"},
+            },
+        ),
+        (
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "杂な设定"},
+            },
+        ),
+        (
+            "content_block_stop",
+            {"type": "content_block_stop", "index": 0},
+        ),
+        ("message_stop", {"type": "message_stop"}),
+    ]
+    sse = ""
+    for evt_type, data in events:
+        sse += f"event: {evt_type}\ndata: {json.dumps(data)}\n\n"
+
+    httpx_mock.add_response(
+        url="https://api.anthropic.com/v1/messages",
+        method="POST",
+        content=sse.encode("utf-8"),
+        headers={"content-type": "text/event-stream"},
+    )
+
+    provider = ProviderConfig(
+        name="anthropic-claude",
+        kind="anthropic",
+        base_url="https://api.anthropic.com",
+        model="claude-3-5-sonnet-latest",
+        api_key_env=None,
+    )
+    adapter = AnthropicAdapter(provider)
+    with caplog.at_level(logging.INFO, logger="coderouter"):
+        emitted = [e async for e in adapter.stream_anthropic(_anth_request())]
+
+    text_seen = ""
+    for evt in emitted:
+        if evt.type == "content_block_delta":
+            delta = evt.data.get("delta") or {}
+            if delta.get("type") == "text_delta":
+                text_seen += delta.get("text", "") or ""
+    assert text_seen == "開発と複雑な設定"
+
+    recs = [r for r in caplog.records if r.msg == "output-filter-applied"]
+    assert len(recs) == 1
+    assert recs[0].streaming is True
+    assert recs[0].filters == ["repair_simplified_chinese"]
+
+
+@pytest.mark.asyncio
 async def test_oai_generate_repairs_content_but_not_tool_calls(
     httpx_mock: HTTPXMock,
 ) -> None:
