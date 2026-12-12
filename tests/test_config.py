@@ -285,18 +285,26 @@ def test_missing_config_path_is_helpful(tmp_path: Path, monkeypatch: pytest.Monk
 # ======================================================================
 
 
-def test_output_filters_empty_by_default() -> None:
-    """Providers without an ``output_filters:`` block default to an empty list.
-
-    Guards backward compatibility with v0.7.x configs — existing files must
-    continue to load unchanged.
-    """
+def test_output_filters_repair_simplified_chinese_by_default() -> None:
+    """Providers without an explicit chain enable safe text repair."""
     from coderouter.config.schemas import ProviderConfig
 
     p = ProviderConfig(
         name="local",
         base_url="http://localhost:11434/v1",
         model="qwen2.5-coder:14b",
+    )
+    assert p.output_filters == ["repair_simplified_chinese"]
+
+
+def test_output_filters_explicit_empty_list_disables_default_repair() -> None:
+    from coderouter.config.schemas import ProviderConfig
+
+    p = ProviderConfig(
+        name="local",
+        base_url="http://localhost:11434/v1",
+        model="qwen2.5-coder:14b",
+        output_filters=[],
     )
     assert p.output_filters == []
 

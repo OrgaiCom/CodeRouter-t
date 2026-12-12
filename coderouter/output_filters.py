@@ -15,13 +15,16 @@ display verbatim or outright reject:
 
 ``capabilities.reasoning_passthrough`` (v0.5-C) only governs the
 non-standard ``message.reasoning`` field; markers embedded in the
-assistant *content* slip past it. v1.0-A adds a declarative, per-
-provider opt-in chain that scrubs them at the adapter boundary.
+assistant *content* slip past it. v1.0-A adds a declarative per-
+provider chain that scrubs them at the adapter boundary.
 
 Design decisions
 ----------------
 - Opt-in per provider via ``output_filters: [strip_thinking, ...]``.
-  Empty by default — the existing v0.5-C passive strip remains
+  The sole exception is ``repair_simplified_chinese``: omitting
+  ``output_filters`` defaults to that filter alone, while an explicit
+  ``[]`` — or an explicit list without it — disables it. Every other
+  filter stays opt-in. The existing v0.5-C passive strip remains
   orthogonal, and providers that WANT the thinking track (e.g.
   CodeRouter fronting a reasoning-aware downstream) stay untouched.
 - Stateful streaming: a filter instance holds state across ``feed()``
@@ -43,7 +46,10 @@ Reference: plan.md §10.2 "出力クリーニング" / docs/retrospectives/v0.7.
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from importlib.resources import files
 from typing import Protocol
 
 __all__ = [
@@ -52,6 +58,7 @@ __all__ = [
     "OutputFilter",
     "OutputFilterChain",
     "RepairByteFallbackFilter",
+    "RepairSimplifiedChineseFilter",
     "StripStopMarkersFilter",
     "StripThinkingFilter",
     "StripToolCallXmlFilter",
@@ -490,9 +497,7 @@ class RepairByteFallbackFilter:
                 # partial of ``<0x`` (it may complete — and CONTINUE the run —
                 # on the next feed); treat anything before it as confirmed
                 # normal text that ends the run.
-                hold = (
-                    0 if eof else _max_suffix_overlap(self._buffer, _BYTE_TOKEN_START)
-                )
+                hold = 0 if eof else _max_suffix_overlap(self._buffer, _BYTE_TOKEN_START)
                 safe = self._buffer[:-hold] if hold else self._buffer
                 if safe:
                     self._flush_pending(out)
@@ -530,6 +535,114 @@ class RepairByteFallbackFilter:
 
 
 # ---------------------------------------------------------------------------
+# repair_simplified_chinese
+# ---------------------------------------------------------------------------
+
+
+def _validated_dictionary_section(
+    data: object, section: str, *, source_length: int | None = None
+) -> dict[str, str]:
+    """Return a validated string-to-string section from bundled JSON data."""
+    if not isinstance(data, dict):
+        raise ValueError("simplified_to_japanese.json must contain an object")
+    value = data.get(section)
+    if not isinstance(value, dict) or not value:
+        raise ValueError(f"simplified_to_japanese.json {section!r} must be a non-empty object")
+
+    result: dict[str, str] = {}
+    for source, replacement in value.items():
+        if not isinstance(source, str) or not isinstance(replacement, str):
+            raise ValueError(f"simplified_to_japanese.json {section!r} must map strings")
+        if not source or not replacement or source == replacement:
+            raise ValueError(f"invalid simplified-to-Japanese mapping: {source!r}")
+        if source_length is not None and len(source) != source_length:
+            raise ValueError(
+                f"simplified_to_japanese.json {section!r} keys must be {source_length} character(s)"
+            )
+        result[source] = replacement
+    return result
+
+
+@lru_cache(maxsize=1)
+def _simplified_to_japanese_dictionary() -> tuple[
+    dict[str, str], dict[str, str], frozenset[str], int
+]:
+    """Load and validate the bundled conversion dictionary once per process."""
+    raw = json.loads(
+        files("coderouter.data").joinpath("simplified_to_japanese.json").read_text("utf-8")
+    )
+    phrases = _validated_dictionary_section(raw, "phrases")
+    chars = _validated_dictionary_section(raw, "chars", source_length=1)
+    if any(len(source) < 2 for source in phrases):
+        raise ValueError(
+            "simplified_to_japanese.json phrase keys must contain at least two characters"
+        )
+
+    prefixes = frozenset(source[:length] for source in phrases for length in range(1, len(source)))
+    return phrases, chars, prefixes, max(map(len, phrases))
+
+
+class RepairSimplifiedChineseFilter:
+    """Repair curated Simplified-Chinese glyphs in assistant text.
+
+    The filter only applies explicit glyph mappings. Ambiguous characters such
+    as ``发`` and ``复`` are handled exclusively by a longest-match phrase
+    dictionary, preventing a single character from being guessed as Japanese.
+    It buffers only a trailing proper phrase prefix, so normal text and safe
+    one-to-one mappings are emitted without streaming latency.
+    """
+
+    name = "repair_simplified_chinese"
+
+    def __init__(self) -> None:
+        self.modified: bool = False
+        self._buffer: str = ""
+        (
+            self._phrases,
+            self._chars,
+            self._phrase_prefixes,
+            self._max_phrase_len,
+        ) = _simplified_to_japanese_dictionary()
+
+    def _phrase_at_buffer_start(self) -> tuple[str, str] | None:
+        """Return the longest phrase matching the buffer prefix, if any."""
+        for length in range(min(self._max_phrase_len, len(self._buffer)), 1, -1):
+            source = self._buffer[:length]
+            replacement = self._phrases.get(source)
+            if replacement is not None:
+                return source, replacement
+        return None
+
+    def feed(self, text: str, *, eof: bool = False) -> str:
+        """Repair text while retaining only incomplete phrase candidates."""
+        self._buffer += text
+        out: list[str] = []
+
+        while self._buffer:
+            match = self._phrase_at_buffer_start()
+            if match is not None:
+                source, replacement = match
+                out.append(replacement)
+                self._buffer = self._buffer[len(source) :]
+                self.modified = True
+                continue
+
+            if not eof and self._buffer in self._phrase_prefixes:
+                break
+
+            source = self._buffer[0]
+            replacement = self._chars.get(source, source)
+            out.append(replacement)
+            self._buffer = self._buffer[1:]
+            if replacement != source:
+                self.modified = True
+
+        if eof:
+            self._buffer = ""
+        return "".join(out)
+
+
+# ---------------------------------------------------------------------------
 # Registry + chain
 # ---------------------------------------------------------------------------
 
@@ -539,6 +652,7 @@ KNOWN_FILTERS: dict[str, type[OutputFilter]] = {
     StripStopMarkersFilter.name: StripStopMarkersFilter,
     StripToolCallXmlFilter.name: StripToolCallXmlFilter,
     RepairByteFallbackFilter.name: RepairByteFallbackFilter,
+    RepairSimplifiedChineseFilter.name: RepairSimplifiedChineseFilter,
 }
 """Registry of string-name → filter class.
 

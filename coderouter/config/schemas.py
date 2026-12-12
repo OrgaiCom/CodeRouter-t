@@ -578,18 +578,20 @@ class ProviderConfig(BaseModel):
     )
 
     # v1.0-A: declarative output cleaning chain. Names map to filter
-    # implementations in ``coderouter/output_filters.py`` — currently
-    # ``strip_thinking`` (``<think>...</think>`` blocks) and
-    # ``strip_stop_markers`` (``<|python_tag|>`` / ``<|eot_id|>`` /
-    # ``<|im_end|>`` / ``<|turn|>`` / ``<|end|>`` / ``<|channel>thought``).
-    # Empty = no scrubbing (backward compatible with v0.7.x). Applied at
-    # the adapter boundary on both streaming and non-streaming paths;
-    # stateful across SSE chunk boundaries. Unknown names fail at load.
+    # implementations in ``coderouter/output_filters.py``. Omitted entries
+    # default to ``repair_simplified_chinese`` so Japanese-facing output is
+    # repaired safely. An explicit list replaces that default: use ``[]`` to
+    # opt out, or include ``repair_simplified_chinese`` alongside other
+    # filters. Applied at the adapter boundary on both streaming and
+    # non-streaming paths; stateful across SSE chunk boundaries. Unknown
+    # names fail at load.
     output_filters: list[str] = Field(
-        default_factory=list,
+        default_factory=lambda: ["repair_simplified_chinese"],
         description=(
-            "v1.0-A: ordered filter chain applied to assistant content. "
-            "Known: strip_thinking, strip_stop_markers. Empty = off."
+            "Ordered filter chain applied to assistant content. Defaults to "
+            "repair_simplified_chinese; an explicit list replaces the default. "
+            "Known: repair_simplified_chinese, strip_thinking, "
+            "strip_stop_markers, strip_tool_call_xml, repair_byte_fallback."
         ),
     )
 

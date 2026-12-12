@@ -570,3 +570,330 @@ async def test_anth_stream_no_filter_passes_through(
     assert text_seen == "<think>raw</think>"
     recs = [r for r in caplog.records if r.msg == "output-filter-applied"]
     assert recs == []
+
+
+# ======================================================================
+# repair_simplified_chinese (task 9-1)
+# ======================================================================
+
+
+@pytest.mark.asyncio
+async def test_oai_generate_repairs_simplified_chinese(
+    httpx_mock: HTTPXMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    httpx_mock.add_response(
+        url="http://localhost:11434/v1/chat/completions",
+        method="POST",
+        json={
+            "id": "x",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "qwen2.5-coder:14b",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "开发复杂设定",
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+        },
+    )
+
+    adapter = OpenAICompatAdapter(_oai_provider(["repair_simplified_chinese"]))
+    with caplog.at_level(logging.INFO, logger="coderouter"):
+        resp = await adapter.generate(_oai_request())
+
+    assert resp.choices[0]["message"]["content"] == "開発複雑設定"
+    recs = [r for r in caplog.records if r.msg == "output-filter-applied"]
+    assert len(recs) == 1
+    assert recs[0].filters == ["repair_simplified_chinese"]
+    assert recs[0].streaming is False
+
+
+@pytest.mark.asyncio
+async def test_oai_generate_repairs_simplified_chinese_by_default(
+    httpx_mock: HTTPXMock,
+) -> None:
+    """A provider without an explicit chain gets repair by default."""
+    httpx_mock.add_response(
+        url="http://localhost:11434/v1/chat/completions",
+        method="POST",
+        json={
+            "id": "x",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "qwen2.5-coder:14b",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "开发复杂设定"},
+                    "finish_reason": "stop",
+                }
+            ],
+        },
+    )
+
+    provider = ProviderConfig(
+        name="local-qwen",
+        base_url="http://localhost:11434/v1",
+        model="qwen2.5-coder:14b",
+        api_key_env=None,
+    )
+    adapter = OpenAICompatAdapter(provider)
+    resp = await adapter.generate(_oai_request())
+
+    assert resp.choices[0]["message"]["content"] == "開発複雑設定"
+
+
+@pytest.mark.asyncio
+async def test_oai_stream_repairs_phrase_split_across_chunks(
+    httpx_mock: HTTPXMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``复杂`` split across chunks (``复`` | ``杂``) must still repair."""
+    body = _sse(
+        [
+            _sse_chunk({"content": "开发と复"}),
+            _sse_chunk({"content": "杂な设定"}),
+            _sse_chunk({"content": ""}, finish_reason="stop"),
+        ]
+    )
+    httpx_mock.add_response(
+        url="http://localhost:11434/v1/chat/completions",
+        method="POST",
+        content=body,
+        headers={"content-type": "text/event-stream"},
+    )
+
+    adapter = OpenAICompatAdapter(_oai_provider(["repair_simplified_chinese"]))
+    req = _oai_request()
+    req.stream = True
+    with caplog.at_level(logging.INFO, logger="coderouter"):
+        chunks = [c async for c in adapter.stream(req)]
+
+    observed = "".join(
+        (c.choices[0].get("delta", {}) or {}).get("content", "") or "" for c in chunks
+    )
+    assert observed == "開発と複雑な設定"
+
+    recs = [r for r in caplog.records if r.msg == "output-filter-applied"]
+    assert len(recs) == 1
+    assert recs[0].streaming is True
+    assert recs[0].filters == ["repair_simplified_chinese"]
+
+
+@pytest.mark.asyncio
+async def test_anth_generate_repairs_text_but_not_tool_use(
+    httpx_mock: HTTPXMock,
+) -> None:
+    """Text blocks are repaired; ``tool_use`` input must pass through verbatim."""
+    httpx_mock.add_response(
+        url="https://api.anthropic.com/v1/messages",
+        method="POST",
+        json={
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-3-5-sonnet-latest",
+            "content": [
+                {"type": "text", "text": "开发复杂"},
+                {
+                    "type": "tool_use",
+                    "id": "tu_1",
+                    "name": "echo",
+                    "input": {"message": "开发复杂"},
+                },
+            ],
+            "stop_reason": "tool_use",
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        },
+    )
+
+    adapter = AnthropicAdapter(_anth_provider(["repair_simplified_chinese"]))
+    resp = await adapter.generate_anthropic(_anth_request())
+
+    assert resp.content[0]["text"] == "開発複雑"
+    assert resp.content[1]["input"] == {"message": "开发复杂"}
+
+
+@pytest.mark.asyncio
+async def test_anth_stream_repairs_phrase_split_across_deltas(
+    httpx_mock: HTTPXMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Text deltas split the phrase ``复杂`` — repair must span the split."""
+    events = [
+        ("message_start", {"type": "message_start"}),
+        (
+            "content_block_start",
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            },
+        ),
+        (
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "开发と复"},
+            },
+        ),
+        (
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "杂な设定"},
+            },
+        ),
+        (
+            "content_block_stop",
+            {"type": "content_block_stop", "index": 0},
+        ),
+        ("message_stop", {"type": "message_stop"}),
+    ]
+    sse = ""
+    for evt_type, data in events:
+        sse += f"event: {evt_type}\ndata: {json.dumps(data)}\n\n"
+
+    httpx_mock.add_response(
+        url="https://api.anthropic.com/v1/messages",
+        method="POST",
+        content=sse.encode("utf-8"),
+        headers={"content-type": "text/event-stream"},
+    )
+
+    adapter = AnthropicAdapter(_anth_provider(["repair_simplified_chinese"]))
+    with caplog.at_level(logging.INFO, logger="coderouter"):
+        emitted = [e async for e in adapter.stream_anthropic(_anth_request())]
+
+    text_seen = ""
+    for evt in emitted:
+        if evt.type == "content_block_delta":
+            delta = evt.data.get("delta") or {}
+            if delta.get("type") == "text_delta":
+                text_seen += delta.get("text", "") or ""
+    assert text_seen == "開発と複雑な設定"
+
+    recs = [r for r in caplog.records if r.msg == "output-filter-applied"]
+    assert len(recs) == 1
+    assert recs[0].streaming is True
+    assert recs[0].filters == ["repair_simplified_chinese"]
+
+
+@pytest.mark.asyncio
+async def test_oai_generate_repairs_content_but_not_tool_calls(
+    httpx_mock: HTTPXMock,
+) -> None:
+    """OpenAI ``tool_calls`` arguments must pass through verbatim."""
+    httpx_mock.add_response(
+        url="http://localhost:11434/v1/chat/completions",
+        method="POST",
+        json={
+            "id": "x",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "qwen2.5-coder:14b",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "开发复杂",
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {
+                                    "name": "echo",
+                                    "arguments": '{"message": "开发复杂"}',
+                                },
+                            }
+                        ],
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ],
+        },
+    )
+
+    adapter = OpenAICompatAdapter(_oai_provider(["repair_simplified_chinese"]))
+    resp = await adapter.generate(_oai_request())
+
+    message = resp.choices[0]["message"]
+    assert message["content"] == "開発複雑"
+    assert message["tool_calls"][0]["function"]["arguments"] == '{"message": "开发复杂"}'
+
+
+@pytest.mark.asyncio
+async def test_anth_generate_repairs_simplified_chinese_by_default(
+    httpx_mock: HTTPXMock,
+) -> None:
+    """An Anthropic provider without an explicit chain gets repair by default."""
+    httpx_mock.add_response(
+        url="https://api.anthropic.com/v1/messages",
+        method="POST",
+        json={
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-3-5-sonnet-latest",
+            "content": [{"type": "text", "text": "开发复杂气网坏广"}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        },
+    )
+
+    provider = ProviderConfig(
+        name="anthropic-claude",
+        kind="anthropic",
+        base_url="https://api.anthropic.com",
+        model="claude-3-5-sonnet-latest",
+        api_key_env=None,
+    )
+    adapter = AnthropicAdapter(provider)
+    resp = await adapter.generate_anthropic(_anth_request())
+
+    assert resp.content[0]["text"] == "開発複雑気網壊広"
+
+
+@pytest.mark.asyncio
+async def test_oai_generate_explicit_empty_filters_disable_repair_by_default(
+    httpx_mock: HTTPXMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An explicit ``output_filters: []`` opts out of default repair."""
+    httpx_mock.add_response(
+        url="http://localhost:11434/v1/chat/completions",
+        method="POST",
+        json={
+            "id": "x",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "qwen2.5-coder:14b",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "开发复杂气网坏广",
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+        },
+    )
+
+    adapter = OpenAICompatAdapter(_oai_provider([]))
+    with caplog.at_level(logging.INFO, logger="coderouter"):
+        resp = await adapter.generate(_oai_request())
+
+    assert resp.choices[0]["message"]["content"] == "开发复杂气网坏广"
+    recs = [r for r in caplog.records if r.msg == "output-filter-applied"]
+    assert recs == []
