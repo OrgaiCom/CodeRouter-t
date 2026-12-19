@@ -5,7 +5,7 @@ if not exist "%USERPROFILE%\.coderouter-t" mkdir "%USERPROFILE%\.coderouter-t"
 
 copy /Y "%~dp0providers.yaml" "%USERPROFILE%\.coderouter-t\."
 
-:: 1. new cmd and PolyStrata server (llama-server is kept for fallback)
+:: 1. new cmd and Strata official server (UD-Q4_K_XL 96K; PolyStrata fallback: strataServe3bit.bat, llama.cpp fallback: llamaServeQwen4.bat)
 :: start "llama-server" cmd /k "%~dp0llamaServe.bat"
 start "strata-server" cmd /k "%~dp0strataServe.bat"
 call :wait_for_llama_server
