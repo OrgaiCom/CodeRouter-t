@@ -17,11 +17,22 @@ rem   --set prefill=auto avoids the fixed 4096 chunk lending cache slots whose e
 rem   then re-read from SSD on long prompts. --tune quick already ran (2026-12-19:
 rem   base measured 19.6 tok/s bench decode, "already fastest", nothing changed), so
 rem   it is no longer passed here.
-rem   --set expert-cache=3584 fixes the cache 512 MiB above the auto result
-rem   (1541 slots / 3.01 GiB) to spend the ~1 GiB VRAM seen free at idle. NOTE: free
-rem   VRAM during a request is much less (338 MiB in the log; prompt buffers use the
-rem   rest), so if startup fails or decode gets slower (WDDM paging), remove this
-rem   --set to return to --expert-cache auto.
+rem   --set expert-cache=3072 (was 3584): with MTP on, the draft layer itself takes
+rem   911 MiB VRAM + a 170 MiB draft head, and 3584 filled the card to the engine's
+rem   "0 MiB free - LOW" warning (idlefree seen in nvidia-smi is prompt/verify buffers
+rem   released between requests, not spendable headroom). 3072 restores ~0.3 GiB of
+rem   working headroom. Remove the --set entirely to return to --expert-cache auto.
+rem Decode boost (2026-12-19, borrowed from llamaServe.bat where it applies):
+rem   MTP draft: the existing llama.cpp MTP file below is packed by Strata itself
+rem   (tools/qwen4_mtp_rt.py --gguf --experts native, verified locally: dense.bin +
+rem   experts.bin 856 MB) into prepared\mtp-rt-sidecar on first start, and this bat
+rem   passes it via STRATA_QWEN4_MTP_SIDECAR + --mtp on. No download involved.
+rem   RAM copy: STRATA_RESIDENT_HEADROOM_GIB=3 (was 6, engine safety 8 GiB before
+rem   that) lets the automatic RAM copy reach its ~8.7 GiB cap at startup instead of
+rem   being cut to 6.78 GiB by available commit. If other apps feel memory-starved,
+rem   raise it back to 6.
+rem   llama.cpp's mmap page-cache placement and its CPU-MoE decode cannot be copied
+rem   into Strata; prefill and decode must stay in one engine (shared KV state).
 rem --model-path must name the 00001 shard file together with --family/--model;
 rem the model folder alone is rejected by --plan.
 rem PolyStrata IQ3_XXS fallback is kept as strataServe3bit.bat.
@@ -33,6 +44,13 @@ if not defined STRATA_DATA_DIR  set "STRATA_DATA_DIR=C:\models\hf"
 if not defined STRATA_MODEL_PATH set "STRATA_MODEL_PATH=C:\models\hf\Qwen4-35B-A3B\UD-Q4_K_XL\Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
 if not defined STRATA_CONTEXT   set "STRATA_CONTEXT=96k"
 if not defined STRATA_KV        set "STRATA_KV=q4_0"
+if not defined STRATA_MTP_SIDECAR set "STRATA_MTP_SIDECAR=C:\models\hf\Qwen4-35B-A3B\MTP\mtp-Qwen4-35B-A3B-Q8_0.gguf"
+
+set "STRATA_MTP_FLAG="
+if exist "%STRATA_MTP_SIDECAR%" (
+    set "STRATA_QWEN4_MTP_SIDECAR=%STRATA_MTP_SIDECAR%"
+    set "STRATA_MTP_FLAG=--mtp on"
+)
 
 set "EXPECTED_SHARD2=%STRATA_MODEL_PATH:-00001-of-00002.gguf=-00002-of-00002.gguf%"
 
@@ -44,7 +62,9 @@ echo Context     : %STRATA_CONTEXT%
 echo KV          : %STRATA_KV%
 echo Vision      : off
 echo Parallel    : 1
-echo Tuning      : expert-cache 3584 MiB fixed, vram reserve 256 MiB, prefill auto
+echo Tuning      : expert-cache 3072 MiB fixed, vram reserve 256 MiB, prefill auto
+echo MTP         : %STRATA_MTP_FLAG% (sidecar %STRATA_MTP_SIDECAR%)
+echo RAM copy    : STRATA_RESIDENT_HEADROOM_GIB=3
 echo.
 
 where strata > nul 2>&1
@@ -68,7 +88,7 @@ if not "%EXPECTED_SHARD2%"=="%STRATA_MODEL_PATH%" if not exist "%EXPECTED_SHARD2
     exit /b 1
 )
 
-call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" --set expert-cache=3584 --set vram_reserve_mib=256 --set prefill=auto --yes --no-tui
+call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3072 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --yes --no-tui
 exit /b %errorlevel%
 
 endlocal
