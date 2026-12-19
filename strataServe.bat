@@ -33,6 +33,10 @@ rem   being cut to 6.78 GiB by available commit. If other apps feel memory-starv
 rem   raise it back to 6.
 rem   llama.cpp's mmap page-cache placement and its CPU-MoE decode cannot be copied
 rem   into Strata; prefill and decode must stay in one engine (shared KV state).
+rem CPU pool (2026-12-20): default is 9 workers + host (10 of 20 logical processors,
+rem ~50% CPU). --set pool_workers=16 --set pool_affinity=all spreads the expert pool
+rem over all cores incl. E-cores for up to ~80% CPU under load. Remove the two --set
+rem options to return to the bounded default (9 workers, P-cores).
 rem --model-path must name the 00001 shard file together with --family/--model;
 rem the model folder alone is rejected by --plan.
 rem PolyStrata IQ3_XXS fallback is kept as strataServe3bit.bat.
@@ -65,6 +69,7 @@ echo Parallel    : 1
 echo Tuning      : expert-cache 3072 MiB fixed, vram reserve 256 MiB, prefill auto
 echo MTP         : %STRATA_MTP_FLAG% (sidecar %STRATA_MTP_SIDECAR%)
 echo RAM copy    : STRATA_RESIDENT_HEADROOM_GIB=3
+echo CPU pool    : workers 16, affinity all
 echo.
 
 where strata > nul 2>&1
@@ -88,7 +93,7 @@ if not "%EXPECTED_SHARD2%"=="%STRATA_MODEL_PATH%" if not exist "%EXPECTED_SHARD2
     exit /b 1
 )
 
-call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3072 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --yes --no-tui
+call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3072 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --set pool_workers=16 --set pool_affinity=all --yes --no-tui
 exit /b %errorlevel%
 
 endlocal
