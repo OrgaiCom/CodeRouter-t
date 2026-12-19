@@ -5,8 +5,9 @@ if not exist "%USERPROFILE%\.coderouter-t" mkdir "%USERPROFILE%\.coderouter-t"
 
 copy /Y "%~dp0providers.yaml" "%USERPROFILE%\.coderouter-t\."
 
-:: 1. new cmd and llama-server
-start "llama-server" cmd /k "%~dp0llamaServe.bat"
+:: 1. new cmd and PolyStrata server (llama-server is kept for fallback)
+:: start "llama-server" cmd /k "%~dp0llamaServe.bat"
+start "strata-server" cmd /k "%~dp0strataServe.bat"
 call :wait_for_llama_server
 
 :: 2. new cmd and llamaTranslateServe.bat (only when CAT-Translate is installed)
