@@ -71,18 +71,19 @@ That's it. Claude Code works as usual, but your local Ollama is answering behind
 
 **From VSCode's integrated terminal**, avoid the env-var footgun with `coderouter-t vscode-init`. Run it once at your project root and it merges `terminal.integrated.env.*` into `.vscode/settings.json`, so `claude` in VSCode's terminal just works from then on. Cheat-sheet snippets for Cline / Roo Code / Continue.dev are printed at the end of the same run → [VSCode integration guide](./docs/guides/vscode.md) (JP only for now).
 
-### Beyond Claude Code — strata / OpenCode / anything OpenAI-compatible
+### Beyond Claude Code — OpenCode / strata / anything OpenAI-compatible
 
 CodeRouter-t is not Claude Code-only. **Any client that speaks Anthropic-compatible `/v1/messages` or OpenAI-compatible `/v1/chat/completions` can connect as-is.**
 
 ```bash
-# OpenAI-compatible clients (OpenCode / strata etc.)
+# OpenAI-compatible clients (OpenCode etc.)
 OPENAI_BASE_URL=http://localhost:8088/v1 OPENAI_API_KEY=dummy your-agent
 ```
 
 - **OpenCode** — just point the provider's base URL at `http://localhost:8088/v1`
-- **strata** — set `OPENAI_BASE_URL` and it gets fallback, guards, and diagnostics for free
 - **codex / agy and other Anthropic-compatible clients** — connect via `ANTHROPIC_BASE_URL=http://localhost:8088`
+
+**strata** (PolyStrata) and other llama.cpp-family backends are registered as CodeRouter-t **providers** (`kind: openai_compat` with a base URL pointing at them — CodeRouter adds fallback, guards, and diagnostics on top) — see [Tech Specs](#tech-specs) and the [Launcher guide](./docs/backends/launcher.md)
 
 ---
 

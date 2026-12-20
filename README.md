@@ -89,18 +89,19 @@ ANTHROPIC_BASE_URL=http://localhost:8088 ANTHROPIC_AUTH_TOKEN=dummy claude
 
 **VSCode の統合ターミナルから使う場合** は、環境変数の書き忘れを避けるため `coderouter-t vscode-init` が便利です。プロジェクトルートで 1 回叩くと `.vscode/settings.json` に `terminal.integrated.env.*` をマージ書き込みするので、以後 VSCode のターミナルで `claude` と打つだけで通ります。Cline / Roo Code / Continue.dev の設定コピペも含めて → [VSCode 連携ガイド](./docs/guides/vscode.md)
 
-### Claude Code 以外 / strata / OpenCode から使う
+### Claude Code 以外 / OpenCode / strata から使う
 
 CodeRouter-t は Claude Code 専用ではありません。**Anthropic 互換 `/v1/messages` または OpenAI 互換 `/v1/chat/completions` を受け取るクライアントなら、そのまま接続できます。**
 
 ```bash
-# OpenAI 互換クライアント (OpenCode / strata 等)
+# OpenAI 互換クライアント (OpenCode など)
 OPENAI_BASE_URL=http://localhost:8088/v1 OPENAI_API_KEY=dummy your-agent
 ```
 
 - **OpenCode** — プロバイダの base URL を `http://localhost:8088/v1` に向けるだけで使えます
-- **strata** — `OPENAI_BASE_URL` を向ければ、そのままフォールバック・ガード・診断が付きます
 - **codex / agy などAnthropic 互換クライアント** — `ANTHROPIC_BASE_URL=http://localhost:8088` で接続できます
+
+**strata** (PolyStrata) や llama.cpp 系のバックエンドは、CodeRouter-t に **provider** として登録して使います (`kind: openai_compat` で base URL を向けるだけ。CodeRouter がフォールバック・ガード・診断を付けて返します)。詳細 → [技術スペック](#技術スペック) · [Launcher ガイド](./docs/backends/launcher.md)
 
 ---
 
