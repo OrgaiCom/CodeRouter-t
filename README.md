@@ -101,7 +101,7 @@ OPENAI_BASE_URL=http://localhost:8088/v1 OPENAI_API_KEY=dummy your-agent
 - **OpenCode** — プロバイダの base URL を `http://localhost:8088/v1` に向けるだけで使えます
 - **codex / agy などAnthropic 互換クライアント** — `ANTHROPIC_BASE_URL=http://localhost:8088` で接続できます
 
-**strata** (PolyStrata) や llama.cpp 系のバックエンドは、CodeRouter-t に **provider** として登録して使います (`kind: openai_compat` で base URL を向けるだけ。CodeRouter がフォールバック・ガード・診断を付けて返します)。詳細 → [技術スペック](#技術スペック) · [Launcher ガイド](./docs/backends/launcher.md)
+**strata** や llama.cpp 系のバックエンドは、CodeRouter-t に **provider** として登録して使います (`kind: openai_compat` で base URL を向けるだけ。CodeRouter がフォールバック・ガード・診断を付けて返します)。詳細 → [技術スペック](#技術スペック) · [Launcher ガイド](./docs/backends/launcher.md)
 
 ---
 

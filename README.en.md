@@ -83,7 +83,7 @@ OPENAI_BASE_URL=http://localhost:8088/v1 OPENAI_API_KEY=dummy your-agent
 - **OpenCode** — just point the provider's base URL at `http://localhost:8088/v1`
 - **codex / agy and other Anthropic-compatible clients** — connect via `ANTHROPIC_BASE_URL=http://localhost:8088`
 
-**strata** (PolyStrata) and other llama.cpp-family backends are registered as CodeRouter-t **providers** (`kind: openai_compat` with a base URL pointing at them — CodeRouter adds fallback, guards, and diagnostics on top) — see [Tech Specs](#tech-specs) and the [Launcher guide](./docs/backends/launcher.md)
+**strata** and other llama.cpp-family backends are registered as CodeRouter-t **providers** (`kind: openai_compat` with a base URL pointing at them — CodeRouter adds fallback, guards, and diagnostics on top) — see [Tech Specs](#tech-specs) and the [Launcher guide](./docs/backends/launcher.md)
 
 ---
 
