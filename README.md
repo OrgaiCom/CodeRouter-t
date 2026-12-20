@@ -89,6 +89,19 @@ ANTHROPIC_BASE_URL=http://localhost:8088 ANTHROPIC_AUTH_TOKEN=dummy claude
 
 **VSCode の統合ターミナルから使う場合** は、環境変数の書き忘れを避けるため `coderouter-t vscode-init` が便利です。プロジェクトルートで 1 回叩くと `.vscode/settings.json` に `terminal.integrated.env.*` をマージ書き込みするので、以後 VSCode のターミナルで `claude` と打つだけで通ります。Cline / Roo Code / Continue.dev の設定コピペも含めて → [VSCode 連携ガイド](./docs/guides/vscode.md)
 
+### Claude Code 以外 / strata / OpenCode から使う
+
+CodeRouter-t は Claude Code 専用ではありません。**Anthropic 互換 `/v1/messages` または OpenAI 互換 `/v1/chat/completions` を受け取るクライアントなら、そのまま接続できます。**
+
+```bash
+# OpenAI 互換クライアント (OpenCode / strata 等)
+OPENAI_BASE_URL=http://localhost:8088/v1 OPENAI_API_KEY=dummy your-agent
+```
+
+- **OpenCode** — プロバイダの base URL を `http://localhost:8088/v1` に向けるだけで使えます
+- **strata** — `OPENAI_BASE_URL` を向ければ、そのままフォールバック・ガード・診断が付きます
+- **codex / agy などAnthropic 互換クライアント** — `ANTHROPIC_BASE_URL=http://localhost:8088` で接続できます
+
 ---
 
 ## 自分に必要？
@@ -126,6 +139,31 @@ ANTHROPIC_BASE_URL=http://localhost:8088 ANTHROPIC_AUTH_TOKEN=dummy claude
 | **Tool Loop Guard** | 同じツールを無限に呼び続ける → 検知して停止 |
 | **Memory Pressure** | OOM を出した backend を一時除外 → チェーンの次の provider へフォールスルー |
 | **Mid-stream Guard** | 応答途中で落ちた → 溜まったテキストを安全に返却 |
+
+### 出力フィルタ (簡体字修復など)
+
+| 機能 | 何をしてくれるか |
+|---|---|
+| **`repair_simplified_chinese`** | LLM が日本語応答に混ぜる簡体字を修復 (例: `記載` → `記載`)。**既定 ON** (`output_filters` 省略時) |
+| **`strip_thinking`** | `<think>` タグ漏れを除去 |
+| **`strip_stop_markers`** | stop marker 漏れを除去 |
+| **byte-fallback** | `<0xNN>` 形式の壊れたバイト列を修復 |
+
+```yaml
+# providers.yaml — output_filters は省略すると repair_simplified_chinese のみ
+providers:
+  - name: ollama-local
+    # output_filters: [repair_simplified_chinese]           # ← 省略時と等価
+    output_filters: [strip_thinking, repair_simplified_chinese]  # 明示時は併記
+    # output_filters: []                                     # ← 全フィルタ無効
+```
+
+変換表は [`coderouter/data/simplified_to_japanese.json`](./coderouter/data/simplified_to_japanese.json) にあります:
+
+- `phrases` — 2 語以上の語句変換 (longest-match)。曖昧字 (`发`→発 等) はここで処理
+- `chars` — 1 対 1 で安全な単漢字変換
+
+新規の漏れ字を見つけたら、この JSON へ 1 対 1 で追記します。**追記条件**: `chars` キーは 1 文字のみのこと、かつ置換前後の字形が cp932 / euc_jp でエンコードできないこと (既存の日本語漢字と衝突しないことの保証)。追記後は `pytest tests/test_repair_simplified_chinese.py` で確認できます。
 
 ### 診断と可視化
 

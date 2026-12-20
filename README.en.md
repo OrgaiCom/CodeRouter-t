@@ -71,6 +71,19 @@ That's it. Claude Code works as usual, but your local Ollama is answering behind
 
 **From VSCode's integrated terminal**, avoid the env-var footgun with `coderouter-t vscode-init`. Run it once at your project root and it merges `terminal.integrated.env.*` into `.vscode/settings.json`, so `claude` in VSCode's terminal just works from then on. Cheat-sheet snippets for Cline / Roo Code / Continue.dev are printed at the end of the same run → [VSCode integration guide](./docs/guides/vscode.md) (JP only for now).
 
+### Beyond Claude Code — strata / OpenCode / anything OpenAI-compatible
+
+CodeRouter-t is not Claude Code-only. **Any client that speaks Anthropic-compatible `/v1/messages` or OpenAI-compatible `/v1/chat/completions` can connect as-is.**
+
+```bash
+# OpenAI-compatible clients (OpenCode / strata etc.)
+OPENAI_BASE_URL=http://localhost:8088/v1 OPENAI_API_KEY=dummy your-agent
+```
+
+- **OpenCode** — just point the provider's base URL at `http://localhost:8088/v1`
+- **strata** — set `OPENAI_BASE_URL` and it gets fallback, guards, and diagnostics for free
+- **codex / agy and other Anthropic-compatible clients** — connect via `ANTHROPIC_BASE_URL=http://localhost:8088`
+
 ---
 
 ## Do you need it?
@@ -107,6 +120,31 @@ Full decision matrix → [Do I need CodeRouter?](./docs/start/when-do-i-need-cod
 | **Tool Loop Guard** | Agent calling the same tool forever → detect and break |
 | **Memory Pressure** | Backend hits OOM → temporarily excluded, falls through to the next provider in the chain |
 | **Mid-stream Guard** | Response dies mid-stream → safely return accumulated text |
+
+### Output filters (simplified-Chinese repair, etc.)
+
+| Feature | What it does |
+|---|---|
+| **`repair_simplified_chinese`** | Repairs Simplified Chinese characters that local LLMs mix into Japanese replies (e.g. `记载` → `記載`). **ON by default** (when `output_filters` is omitted) |
+| **`strip_thinking`** | Strips leaked `<think>` tags |
+| **`strip_stop_markers`** | Strips leaked stop markers |
+| **byte-fallback** | Repairs broken byte sequences in `<0xNN>` form |
+
+```yaml
+# providers.yaml — omitting output_filters means [repair_simplified_chinese] only
+providers:
+  - name: ollama-local
+    # output_filters: [repair_simplified_chinese]           # ← equivalent to omitting it
+    output_filters: [strip_thinking, repair_simplified_chinese]  # explicit: list both
+    # output_filters: []                                     # ← disables all filters
+```
+
+The conversion table lives in [`coderouter/data/simplified_to_japanese.json`](./coderouter/data/simplified_to_japanese.json):
+
+- `phrases` — multi-character phrase mappings (longest-match). Ambiguous characters (`发`→発 etc.) are handled here
+- `chars` — safe one-to-one single-character mappings
+
+Found a leaked character? Add it to this JSON as a 1-to-1 mapping. **Constraints**: `chars` keys must be exactly one character, and both the source and the replacement must NOT be encodable in cp932 / euc_jp (guaranteeing they are not existing Japanese glyphs). After adding, verify with `pytest tests/test_repair_simplified_chinese.py`.
 
 ### Diagnostics & Visibility
 
