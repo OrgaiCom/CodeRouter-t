@@ -3,7 +3,7 @@ chcp 65001 > nul
 setlocal
 cd /d "%~dp0"
 
-rem --- Strata official (0.2.34) launcher: Qwen4-35B-A3B UD-Q4_K_XL (existing local GGUF) ---
+rem --- Strata official (0.2.41) launcher: Qwen4-35B-A3B UD-Q4_K_XL (existing local GGUF) ---
 rem Verified with "strata launch --plan" using exactly the flags below:
 rem   own_files=true, model download 0 GB ("your model files are used where they are"),
 rem   no warnings for either kv int8 or kv q4_0 at 96K. Only the Strata engine is
@@ -27,10 +27,23 @@ rem   MTP draft: the existing llama.cpp MTP file below is packed by Strata itsel
 rem   (tools/qwen4_mtp_rt.py --gguf --experts native, verified locally: dense.bin +
 rem   experts.bin 856 MB) into prepared\mtp-rt-sidecar on first start, and this bat
 rem   passes it via STRATA_QWEN4_MTP_SIDECAR + --mtp on. No download involved.
-rem   RAM copy: STRATA_RESIDENT_HEADROOM_GIB=3 (was 6, engine safety 8 GiB before
-rem   that) lets the automatic RAM copy reach its ~8.7 GiB cap at startup instead of
-rem   being cut to 6.78 GiB by available commit. If other apps feel memory-starved,
-rem   raise it back to 6.
+rem   RAM copy: STRATA_RESIDENT_HEADROOM_GIB=1 (was 2, before that 3, then 6;
+rem   engine safety 8 GiB originally) lets the automatic RAM copy grow by
+rem   ~1 GiB at startup (12.48 GiB at headroom=2 on 2026-12-24; the clamp is
+rem   binding, so -1 GiB of headroom is +1 GiB of copy). Lowered 3->2 then
+rem   2->1 on 2026-12-24 after User reported ~1 GiB RAM margin while running
+rem   at decode 25-30 tok/s. Caution: Windows commit (RAM+pagefile) is the
+rem   tighter bound (engine warned 3.5 GiB left at startup, ~1.6 GiB while
+rem   running); if the engine exits 0xC0000409 or paging worsens, raise the
+rem   pagefile first, and only then raise this back to 2 (3 if severe).
+rem   WDDM shared segment: at headroom=1 (2026-12-25) the commit clamp gave
+rem   13.99 GiB but the WDDM shared-segment cut capped the RAM copy at
+rem   12.48 GiB (13.98 left - 1.50 reserve), so headroom had no effect and
+rem   decode stayed 25-30 tok/s. Tried STRATA_WDDM_SHARED_RESERVE_MIB=1024
+rem   on 2026-12-25: RAM copy grew to 12.98 GiB but startup died allocating
+rem   the prefill host buffers (commit left 2.0 GiB of 48.7; exit code 1).
+rem   Reverted same day. To retry, enlarge the pagefile first (fixed size
+rem   >= RAM), then set the reserve to 1280 at most.
 rem   llama.cpp's mmap page-cache placement and its CPU-MoE decode cannot be copied
 rem   into Strata; prefill and decode must stay in one engine (shared KV state).
 rem CPU pool (2026-12-20): default is 9 workers + host (10 of 20 logical processors,
@@ -68,14 +81,14 @@ echo Vision      : off
 echo Parallel    : 1
 echo Tuning      : expert-cache 3072 MiB fixed, vram reserve 256 MiB, prefill auto
 echo MTP         : %STRATA_MTP_FLAG% (sidecar %STRATA_MTP_SIDECAR%)
-echo RAM copy    : STRATA_RESIDENT_HEADROOM_GIB=3
+echo RAM copy    : STRATA_RESIDENT_HEADROOM_GIB=1
 echo CPU pool    : workers 16, affinity all
 echo.
 
 where strata > nul 2>&1
 if errorlevel 1 (
     echo ERROR: strata command not found on PATH.
-    echo        Strata 0.2.34 was installed to %%LOCALAPPDATA%%\Strata\terminal\current\bin;
+    echo        Strata 0.2.41 was installed to %%LOCALAPPDATA%%\Strata\terminal\current\bin;
     echo        reopen the terminal so PATH picks it up, or reinstall with install.ps1.
     pause
     exit /b 1
@@ -93,7 +106,7 @@ if not "%EXPECTED_SHARD2%"=="%STRATA_MODEL_PATH%" if not exist "%EXPECTED_SHARD2
     exit /b 1
 )
 
-call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3072 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --set pool_workers=16 --set pool_affinity=all --yes --no-tui
+call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3072 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=1 --set pool_workers=16 --set pool_affinity=all --yes --no-tui
 exit /b %errorlevel%
 
 endlocal
