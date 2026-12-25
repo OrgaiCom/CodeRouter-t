@@ -167,6 +167,36 @@ def anthropic_messages_url(base_url: str) -> str:
     return f"{base}/v1/messages"
 
 
+def _filter_tool_input_strings(value: Any, chain: OutputFilterChain) -> Any:
+    """Task 20: run every STRING inside a tool_use ``input`` value through ``chain``.
+
+    Anthropic's non-streaming ``tool_use`` blocks carry ``input`` as a parsed
+    JSON *object* (not a string), so the output-filter chain cannot be fed to
+    it directly — the helper walks dicts/lists and feeds each string value
+    through the chain with ``eof=True`` (complete strings; the chain flushes
+    its held state per call, so one chain may serve the whole object).
+
+    Deliberate limitations (documented trade-offs):
+
+    * Dict KEYS are not filtered — they are tool-schema parameter names,
+      not model-generated free text.
+    * The full configured chain applies (including ``strip_thinking`` /
+      stop markers), so a literal marker inside an argument string is
+      treated exactly like one in assistant text. The default
+      ``repair_simplified_chinese`` chain only rewrites curated glyphs and
+      leaves everything else byte-identical.
+    * Non-string leaves (numbers, bools, null, nested structures) pass
+      through untouched.
+    """
+    if isinstance(value, str):
+        return chain.feed(value, eof=True)
+    if isinstance(value, dict):
+        return {k: _filter_tool_input_strings(v, chain) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_filter_tool_input_strings(v, chain) for v in value]
+    return value
+
+
 class AnthropicAdapter(BaseAdapter):
     """Native Anthropic Messages API adapter (passthrough).
 
@@ -348,22 +378,32 @@ class AnthropicAdapter(BaseAdapter):
         event: AnthropicStreamEvent,
         *,
         chains: dict[int, OutputFilterChain],
+        block_kinds: dict[int, str],
         logged_flag: list[bool],
     ) -> list[AnthropicStreamEvent]:
         """Apply the configured output_filters chain to a parsed SSE event.
 
         Returns the list of events to yield downstream:
-            - ``content_block_start`` (type=text) → create a fresh chain
-              keyed by block index, return [event].
+            - ``content_block_start`` (type=text or tool_use) → create a
+              fresh chain keyed by block index and record the block kind,
+              return [event].
             - ``content_block_delta`` (type=text_delta) → filter the
               delta text in place (may produce an empty string that the
               downstream pass-through still emits; clients tolerate it).
+              (type=input_json_delta, Task 20) → filter the raw JSON
+              fragment in place; fragments of one block feed its chain
+              sequentially, so phrase matches spanning fragment
+              boundaries still work. Caveat: glyphs that upstream sends
+              as ``\\uXXXX`` escapes inside the raw JSON are invisible to
+              the character filters; literal UTF-8 (the common case) is
+              repaired.
             - ``content_block_stop`` → flush the chain for this index.
               If the flush produced tail text (the safe-to-emit suffix
               the filter had been holding), a synthetic
-              ``content_block_delta`` event is prepended so the client
-              sees every byte that was not part of a matched tag, then
-              the original ``content_block_stop`` follows.
+              ``content_block_delta`` event is prepended — ``text_delta``
+              for text blocks, ``input_json_delta`` for tool_use blocks —
+              so the client sees every byte that was not part of a matched
+              tag, then the original ``content_block_stop`` follows.
             - All other event types pass through unchanged.
 
         Logs ``output-filter-applied`` exactly once per stream (via the
@@ -377,37 +417,52 @@ class AnthropicAdapter(BaseAdapter):
 
         if event.type == "content_block_start":
             block = data.get("content_block") or {}
-            if isinstance(block, dict) and block.get("type") == "text":
+            if isinstance(block, dict) and block.get("type") in ("text", "tool_use"):
                 idx = data.get("index", 0)
                 chains[idx] = OutputFilterChain(self.config.output_filters)
+                block_kinds[idx] = block.get("type") or "text"
             return [event]
 
         if event.type == "content_block_delta":
             delta = data.get("delta") or {}
-            if isinstance(delta, dict) and delta.get("type") == "text_delta":
+            if isinstance(delta, dict):
                 idx = data.get("index", 0)
                 chain = chains.get(idx)
                 if chain is not None:
-                    text = delta.get("text", "")
-                    if isinstance(text, str) and text:
-                        delta["text"] = chain.feed(text)
+                    dtype = delta.get("type")
+                    if dtype == "text_delta":
+                        text = delta.get("text", "")
+                        if isinstance(text, str) and text:
+                            delta["text"] = chain.feed(text)
+                    elif dtype == "input_json_delta":
+                        frag = delta.get("partial_json", "")
+                        if isinstance(frag, str) and frag:
+                            delta["partial_json"] = chain.feed(frag)
             return [event]
 
         if event.type == "content_block_stop":
             idx = data.get("index", 0)
             chain = chains.pop(idx, None)
+            kind = block_kinds.pop(idx, "text")
             if chain is None:
                 return [event]
             tail = chain.feed("", eof=True)
             events: list[AnthropicStreamEvent] = []
             if tail:
+                if kind == "tool_use":
+                    tail_delta: dict[str, Any] = {
+                        "type": "input_json_delta",
+                        "partial_json": tail,
+                    }
+                else:
+                    tail_delta = {"type": "text_delta", "text": tail}
                 events.append(
                     AnthropicStreamEvent(
                         type="content_block_delta",
                         data={
                             "type": "content_block_delta",
                             "index": idx,
-                            "delta": {"type": "text_delta", "text": tail},
+                            "delta": tail_delta,
                         },
                     )
                 )
@@ -473,20 +528,37 @@ class AnthropicAdapter(BaseAdapter):
         # fresh chain per block so `<think>...</think>` state from block N
         # never bleeds into block N+1 (matters when Anthropic thinking +
         # text blocks coexist, or with future multi-block responses).
+        # Task 20: ``tool_use`` blocks are filtered too — their ``input``
+        # object's string values go through :func:`_filter_tool_input_strings`
+        # (simplified glyphs in tool arguments used to pass through unfiltered).
         if self.config.output_filters:
             any_block_modified = False
             applied_names: list[str] = []
             blocks = data.get("content")
             if isinstance(blocks, list):
                 for block in blocks:
+                    if not isinstance(block, dict):
+                        continue
+                    btype = block.get("type")
                     if (
-                        isinstance(block, dict)
-                        and block.get("type") == "text"
+                        btype == "text"
                         and isinstance(block.get("text"), str)
                         and block["text"]
                     ):
                         chain = OutputFilterChain(self.config.output_filters)
                         block["text"] = chain.feed(block["text"], eof=True)
+                        if chain.any_applied:
+                            any_block_modified = True
+                            for n in chain.applied_filters():
+                                if n not in applied_names:
+                                    applied_names.append(n)
+                    elif btype == "tool_use" and isinstance(
+                        block.get("input"), (dict, list, str)
+                    ):
+                        chain = OutputFilterChain(self.config.output_filters)
+                        block["input"] = _filter_tool_input_strings(
+                            block["input"], chain
+                        )
                         if chain.any_applied:
                             any_block_modified = True
                             for n in chain.applied_filters():
@@ -544,8 +616,10 @@ class AnthropicAdapter(BaseAdapter):
         # v1.0-A: per-block filter chains (keyed by content block index)
         # + a mutable one-cell flag that lets the filter helper log
         # exactly once per stream without ping-ponging state through
-        # every yield site.
+        # every yield site. Task 20: block_kinds remembers which blocks
+        # are tool_use so the flush can emit the right delta shape.
         filter_chains: dict[int, OutputFilterChain] = {}
+        filter_block_kinds: dict[int, str] = {}
         logged_flag: list[bool] = [False]
 
         # v2.15.0 (stream-truncation): remember whether the upstream ever
@@ -597,6 +671,7 @@ class AnthropicAdapter(BaseAdapter):
                             for out_event in self._process_stream_event_for_filters(
                                 AnthropicStreamEvent(type=current_event, data=data_obj),
                                 chains=filter_chains,
+                                block_kinds=filter_block_kinds,
                                 logged_flag=logged_flag,
                             ):
                                 yield out_event
@@ -626,6 +701,7 @@ class AnthropicAdapter(BaseAdapter):
                         for out_event in self._process_stream_event_for_filters(
                             AnthropicStreamEvent(type=current_event, data=data_obj),
                             chains=filter_chains,
+                            block_kinds=filter_block_kinds,
                             logged_flag=logged_flag,
                         ):
                             yield out_event

@@ -273,6 +273,11 @@ class OpenAICompatAdapter(BaseAdapter):
         # (the non-standard `reasoning` field was already removed above, so
         # we only see the client-visible content). A fresh chain per call
         # keeps state-holding filters (strip_thinking) scoped to this request.
+        # Task 20: tool_calls[].function.arguments (JSON string written by
+        # file-editing tools etc.) goes through the same chain — simplified
+        # glyphs inside tool arguments used to pass through unfiltered.
+        # Reusing the chain with eof=True per string is safe: each feed
+        # flushes held state, and `modified` accumulates for the log.
         if self.config.output_filters:
             chain = OutputFilterChain(self.config.output_filters)
             for choice in data.get("choices") or []:
@@ -283,6 +288,17 @@ class OpenAICompatAdapter(BaseAdapter):
                     content = msg.get("content")
                     if isinstance(content, str) and content:
                         msg["content"] = chain.feed(content, eof=True)
+                    tool_calls = msg.get("tool_calls")
+                    if isinstance(tool_calls, list):
+                        for tc in tool_calls:
+                            if not isinstance(tc, dict):
+                                continue
+                            fn = tc.get("function")
+                            if not isinstance(fn, dict):
+                                continue
+                            args = fn.get("arguments")
+                            if isinstance(args, str) and args:
+                                fn["arguments"] = chain.feed(args, eof=True)
             if chain.any_applied:
                 log_output_filter_applied(
                     logger,
@@ -349,6 +365,12 @@ class OpenAICompatAdapter(BaseAdapter):
         # Captured for the closing flush chunk (if any): reuse the last
         # seen chunk's id/model so the flush emission looks native.
         last_chunk_template: dict[str, Any] | None = None
+        # Task 20: tool_calls[].function.arguments fragments get their OWN
+        # chain per (choice_index, tool_call_index). The shared content
+        # chain's held buffer must never mix content with arguments (or
+        # arguments of two different tool calls) — a held phrase prefix
+        # belongs to exactly one string.
+        tool_call_chains: dict[tuple[int, int], OutputFilterChain] = {}
 
         # v2.15.0 (stream-truncation): the loop below used to treat "saw
         # [DONE]" and "the line iterator ran out" as the same event. These
@@ -439,6 +461,36 @@ class OpenAICompatAdapter(BaseAdapter):
                             content = delta.get("content")
                             if isinstance(content, str) and content:
                                 delta["content"] = filter_chain.feed(content)
+                            # Task 20: tool_calls[].function.arguments arrive
+                            # as JSON-string fragments spread across chunks.
+                            # Feed each tool call's fragments through its own
+                            # chain (keyed by choice/tool index) so a held
+                            # phrase prefix never leaks across strings.
+                            # Providers that omit the delta ``index`` field
+                            # collapse to a single chain per choice — the
+                            # OpenAI spec requires ``index``, and clients
+                            # reassembling tool calls rely on it too.
+                            tool_calls = delta.get("tool_calls")
+                            if isinstance(tool_calls, list):
+                                choice_index = choice.get("index", 0)
+                                for tc in tool_calls:
+                                    if not isinstance(tc, dict):
+                                        continue
+                                    fn = tc.get("function")
+                                    if not isinstance(fn, dict):
+                                        continue
+                                    args = fn.get("arguments")
+                                    if not isinstance(args, str) or not args:
+                                        continue
+                                    tc_index = tc.get("index", 0)
+                                    key = (choice_index, tc_index)
+                                    chain = tool_call_chains.get(key)
+                                    if chain is None:
+                                        chain = OutputFilterChain(
+                                            self.config.output_filters
+                                        )
+                                        tool_call_chains[key] = chain
+                                    fn["arguments"] = chain.feed(args)
                         last_chunk_template = payload_obj
                     # M6: a chunk may be valid JSON yet not a valid
                     # StreamChunk (e.g. a mid-stream ``{"error": ...}``
@@ -474,11 +526,49 @@ class OpenAICompatAdapter(BaseAdapter):
                         "choices": [{"index": 0, "delta": {"content": tail}}],
                     }
                     yield StreamChunk(**flush_chunk)
-                if filter_chain.any_applied and not output_filter_logged:
+                # Task 20: flush the per-tool-call chains. A held tail (the
+                # safe suffix the repair filter was still holding) is emitted
+                # as a synthetic arguments-only delta chunk so clients that
+                # concatenate per (choice, tool) index still see complete
+                # argument strings. Emitted after the content flush — clients
+                # reassemble tool-call fragments independently of content.
+                for (choice_index, tc_index), chain in tool_call_chains.items():
+                    tc_tail = chain.feed("", eof=True)
+                    if tc_tail and last_chunk_template is not None:
+                        tc_flush_chunk: dict[str, Any] = {
+                            "id": last_chunk_template.get("id", ""),
+                            "object": last_chunk_template.get(
+                                "object", "chat.completion.chunk"
+                            ),
+                            "created": last_chunk_template.get("created", 0),
+                            "model": last_chunk_template.get(
+                                "model", self.config.model
+                            ),
+                            "choices": [
+                                {
+                                    "index": choice_index,
+                                    "delta": {
+                                        "tool_calls": [
+                                            {
+                                                "index": tc_index,
+                                                "function": {"arguments": tc_tail},
+                                            }
+                                        ]
+                                    },
+                                }
+                            ],
+                        }
+                        yield StreamChunk(**tc_flush_chunk)
+                applied = filter_chain.applied_filters()
+                for chain in tool_call_chains.values():
+                    for n in chain.applied_filters():
+                        if n not in applied:
+                            applied.append(n)
+                if applied and not output_filter_logged:
                     log_output_filter_applied(
                         logger,
                         provider=self.name,
-                        filters=filter_chain.applied_filters(),
+                        filters=applied,
                         streaming=True,
                     )
                     output_filter_logged = True
