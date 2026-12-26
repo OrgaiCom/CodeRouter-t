@@ -27,15 +27,16 @@ rem   MTP draft: the existing llama.cpp MTP file below is packed by Strata itsel
 rem   (tools/qwen4_mtp_rt.py --gguf --experts native, verified locally: dense.bin +
 rem   experts.bin 856 MB) into prepared\mtp-rt-sidecar on first start, and this bat
 rem   passes it via STRATA_QWEN4_MTP_SIDECAR + --mtp on. No download involved.
-rem   RAM copy: STRATA_RESIDENT_HEADROOM_GIB=1 (was 2, before that 3, then 6;
-rem   engine safety 8 GiB originally) lets the automatic RAM copy grow by
-rem   ~1 GiB at startup (12.48 GiB at headroom=2 on 2026-12-24; the clamp is
-rem   binding, so -1 GiB of headroom is +1 GiB of copy). Lowered 3->2 then
-rem   2->1 on 2026-12-24 after User reported ~1 GiB RAM margin while running
-rem   at decode 25-30 tok/s. Caution: Windows commit (RAM+pagefile) is the
+rem   RAM copy: STRATA_RESIDENT_HEADROOM_GIB=3 (lowered 3->2->1 on 2026-12-24;
+rem   returned 1->3 on 2026-12-26 after User reported the Windows browser
+rem   felt heavy under ~1 GiB free RAM / ~1.6 GiB commit margin. The 2->1 step
+rem   had no measured effect (WDDM cap, see below), so 3 is restored to test
+rem   whether the commit clamp reduces the RAM copy and eases host pressure.
+rem   Verify on next restart: RAM copy, free RAM/commit left, decode, and
+rem   browser responsiveness. Caution: Windows commit (RAM+pagefile) is the
 rem   tighter bound (engine warned 3.5 GiB left at startup, ~1.6 GiB while
 rem   running); if the engine exits 0xC0000409 or paging worsens, raise the
-rem   pagefile first, and only then raise this back to 2 (3 if severe).
+rem   pagefile first.
 rem   WDDM shared segment: at headroom=1 (2026-12-25) the commit clamp gave
 rem   13.99 GiB but the WDDM shared-segment cut capped the RAM copy at
 rem   12.48 GiB (13.98 left - 1.50 reserve), so headroom had no effect and
@@ -81,7 +82,7 @@ echo Vision      : off
 echo Parallel    : 1
 echo Tuning      : expert-cache 3072 MiB fixed, vram reserve 256 MiB, prefill auto
 echo MTP         : %STRATA_MTP_FLAG% (sidecar %STRATA_MTP_SIDECAR%)
-echo RAM copy    : STRATA_RESIDENT_HEADROOM_GIB=1
+echo RAM copy    : STRATA_RESIDENT_HEADROOM_GIB=3
 echo CPU pool    : workers 16, affinity all
 echo.
 
@@ -106,7 +107,7 @@ if not "%EXPECTED_SHARD2%"=="%STRATA_MODEL_PATH%" if not exist "%EXPECTED_SHARD2
     exit /b 1
 )
 
-call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3072 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=1 --set pool_workers=16 --set pool_affinity=all --yes --no-tui
+call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3072 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --set pool_workers=16 --set pool_affinity=all --yes --no-tui
 exit /b %errorlevel%
 
 endlocal
