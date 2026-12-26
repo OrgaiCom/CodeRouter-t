@@ -31,6 +31,17 @@ def test_repair_rewrites_observed_phrases() -> None:
     assert modified is True
 
 
+def test_repair_rewrites_newly_observed_leaks() -> None:
+    # 2026-12-26: phrases observed leaking into assistant responses and
+    # added to the bundled table (더블클릭 / 알려주세요).
+    output, modified = _repair("Windows で 더블클릭で実行してください")
+    assert output == "Windows で ダブルクリックで実行してください"
+    assert modified is True
+    output, modified = _repair("詳細がわからなかったので 알려주세요。")
+    assert output == "詳細がわからなかったので 教えてください。"
+    assert modified is True
+
+
 def test_repair_leaves_single_hangul_syllables_unchanged() -> None:
     # Hangul is phonographic: single syllables must never be guessed.
     output, modified = _repair("안녕하세요 려 무")

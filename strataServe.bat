@@ -17,11 +17,14 @@ rem   --set prefill=auto avoids the fixed 4096 chunk lending cache slots whose e
 rem   then re-read from SSD on long prompts. --tune quick already ran (2026-12-19:
 rem   base measured 19.6 tok/s bench decode, "already fastest", nothing changed), so
 rem   it is no longer passed here.
-rem   --set expert-cache=3072 (was 3584): with MTP on, the draft layer itself takes
-rem   911 MiB VRAM + a 170 MiB draft head, and 3584 filled the card to the engine's
-rem   "0 MiB free - LOW" warning (idlefree seen in nvidia-smi is prompt/verify buffers
-rem   released between requests, not spendable headroom). 3072 restores ~0.3 GiB of
-rem   working headroom. Remove the --set entirely to return to --expert-cache auto.
+rem   --set expert-cache=3328 (was 3072; 3584 tried 2026-12-19): with MTP on, the
+rem   draft layer itself takes 911 MiB VRAM + a 170 MiB draft head, and 3584
+rem   filled the card to the engine's "0 MiB free - LOW" warning. Stepwise
+rem   raise (2026-12-26): strata monitor showed VRAM 7.4/8.0 GiB both idle and
+rem   during generation, expert-cache hit 93-99%, so 3072->3328 (+256 MiB) as a
+rem   staged trial. Roll back to 3072 if LOW appears, usage reaches ~7.9 GiB,
+rem   decode drops, or startup allocation fails. Remove the --set entirely to
+rem   return to --expert-cache auto.
 rem Decode boost (2026-12-19, borrowed from llamaServe.bat where it applies):
 rem   MTP draft: the existing llama.cpp MTP file below is packed by Strata itself
 rem   (tools/qwen4_mtp_rt.py --gguf --experts native, verified locally: dense.bin +
@@ -80,7 +83,7 @@ echo Context     : %STRATA_CONTEXT%
 echo KV          : %STRATA_KV%
 echo Vision      : off
 echo Parallel    : 1
-echo Tuning      : expert-cache 3072 MiB fixed, vram reserve 256 MiB, prefill auto
+echo Tuning      : expert-cache 3328 MiB fixed, vram reserve 256 MiB, prefill auto
 echo MTP         : %STRATA_MTP_FLAG% (sidecar %STRATA_MTP_SIDECAR%)
 echo RAM copy    : STRATA_RESIDENT_HEADROOM_GIB=3
 echo CPU pool    : workers 16, affinity all
@@ -107,7 +110,7 @@ if not "%EXPECTED_SHARD2%"=="%STRATA_MODEL_PATH%" if not exist "%EXPECTED_SHARD2
     exit /b 1
 )
 
-call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3072 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --set pool_workers=16 --set pool_affinity=all --yes --no-tui
+call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3328 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --set pool_workers=16 --set pool_affinity=all --yes --no-tui
 exit /b %errorlevel%
 
 endlocal
