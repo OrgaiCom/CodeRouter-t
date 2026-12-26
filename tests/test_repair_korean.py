@@ -42,6 +42,22 @@ def test_repair_rewrites_newly_observed_leaks() -> None:
     assert modified is True
 
 
+def test_repair_rewrites_tech_vocabulary_phrases() -> None:
+    # 2026-12-26: tech vocabulary added proactively to the bundled table.
+    # Hangul is cp932-incompatible, so these never collide with Japanese glyphs.
+    cases = [
+        ("설정", "設定"),  # 설정 -> 設定
+        ("파일", "ファイル"),  # 파일 -> ファイル
+        ("에러", "エラー"),  # 에러 -> エラー
+        ("실행", "実行"),  # 실행 -> 実行
+        ("확인", "確認"),  # 확인 -> 確認
+    ]
+    for source, replacement in cases:
+        output, modified = _repair("前文 " + source + " 後文")
+        assert output == "前文 " + replacement + " 後文", source
+        assert modified is True
+
+
 def test_repair_leaves_single_hangul_syllables_unchanged() -> None:
     # Hangul is phonographic: single syllables must never be guessed.
     output, modified = _repair("안녕하세요 려 무")

@@ -37,6 +37,40 @@ def test_repair_uses_only_safe_one_to_one_character_mappings() -> None:
     assert modified is True
 
 
+def test_repair_rewrites_newly_added_simplified_entries() -> None:
+    # 2026-12-26: proactively added Simplified-Chinese entries.
+    # phrases: normalization of common Simplified-Chinese words.
+    phrase_cases = [
+        ("我的", "私の"),  # 我的 -> 私の
+        ("什么", "何"),  # 什么 -> 何
+        ("这里", "ここ"),  # 这里 -> ここ
+        ("那么", "そう"),  # 那么 -> そう
+        ("怎么", "どう"),  # 怎么 -> どう
+        ("時间", "時間"),  # 時间 -> 時間
+    ]
+    for source, replacement in phrase_cases:
+        output, modified = _repair("前文 " + source + " 後文")
+        assert output == "前文 " + replacement + " 後文", source
+        assert modified is True
+    # chars: safe one-to-one (and multi-char) mappings.
+    char_cases = [
+        ("们", "た"),  # 们 -> た
+        ("这", "この"),  # 这 -> この
+        ("让", "ゆる"),  # 让 -> ゆる
+        ("还", "まだ"),  # 还 -> まだ
+        ("为", "ため"),  # 为 -> ため
+        ("乐", "楽"),  # 乐 -> 楽
+        ("习", "習"),  # 习 -> 習
+        ("买", "買"),  # 买 -> 買
+        ("亚", "亜"),  # 亚 -> 亜
+        ("产", "産"),  # 产 -> 産
+    ]
+    for source, replacement in char_cases:
+        output, modified = _repair("前文 " + source + " 後文")
+        assert output == "前文 " + replacement + " 後文", source
+        assert modified is True
+
+
 def test_repair_leaves_ambiguous_single_characters_unchanged() -> None:
     output, modified = _repair("发复历准并干后")
     assert output == "发复历准并干后"
@@ -166,7 +200,7 @@ def test_character_sources_do_not_collide_with_euc_jp_except_documented() -> Non
 
 def test_phrase_dictionary_shape_and_japanese_replacements() -> None:
     """Phrase keys are >= 2 chars and replacements are Japanese-form strings
-    (cp932-encodable). Four keys (``基准``/``并列``/``并行``/``合并``) are
+    (cp932-encodable). Five keys (``基准``/``我的``/``并列``/``并行``/``合并``) are
     themselves cp932-encodable because their glyphs are shared with
     Japanese — those entries are intentional normalization, pinned here so
     the encodable set cannot grow unnoticed."""
@@ -183,4 +217,4 @@ def test_phrase_dictionary_shape_and_japanese_replacements() -> None:
         except UnicodeEncodeError:
             continue
         encodable.add(source)
-    assert encodable == {"基准", "并列", "并行", "合并"}
+    assert encodable == {"基准", "我的", "并列", "并行", "合并"}
