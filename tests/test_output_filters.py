@@ -67,6 +67,7 @@ def test_registry_matches_expected_set() -> None:
         "strip_tool_call_xml",
         "repair_byte_fallback",
         "repair_simplified_chinese",
+        "repair_korean",
     }
 
 

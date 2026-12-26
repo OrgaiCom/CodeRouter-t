@@ -1,0 +1,74 @@
+"""Tests for the opt-in Korean phrase leak repair filter."""
+
+from __future__ import annotations
+
+import json
+from importlib.resources import files
+
+from coderouter.output_filters import (
+    KNOWN_FILTERS,
+    OutputFilterChain,
+    RepairKoreanFilter,
+    apply_output_filters,
+)
+
+
+def _repair(text: str) -> tuple[str, bool]:
+    repair = RepairKoreanFilter()
+    return repair.feed(text, eof=True), repair.modified
+
+
+def test_filter_is_registered_and_usable_through_the_chain() -> None:
+    assert KNOWN_FILTERS["repair_korean"] is RepairKoreanFilter
+    output, applied = apply_output_filters(["repair_korean"], "確認 려면 手順を参照")
+    assert output == "確認 するには 手順を参照"
+    assert applied == ["repair_korean"]
+
+
+def test_repair_rewrites_observed_phrases() -> None:
+    output, modified = _repair("インストール하려면管理者権限が必要です。")
+    assert output == "インストールするには管理者権限が必要です。"
+    assert modified is True
+
+
+def test_repair_leaves_single_hangul_syllables_unchanged() -> None:
+    # Hangul is phonographic: single syllables must never be guessed.
+    output, modified = _repair("안녕하세요 려 무")
+    assert output == "안녕하세요 려 무"
+    assert modified is False
+
+
+def test_repair_leaves_text_without_hangul_unchanged() -> None:
+    output, modified = _repair("これは日本語の文章です。")
+    assert output == "これは日本語の文章です。"
+    assert modified is False
+
+
+def test_repair_holds_only_phrase_prefixes_across_chunks() -> None:
+    repair = RepairKoreanFilter()
+    pieces = [
+        repair.feed("確認 "),
+        repair.feed("려"),  # trailing prefix of 려면 — must be held
+        repair.feed("면 手順"),  # completes the phrase
+        repair.feed("", eof=True),
+    ]
+    assert "".join(pieces) == "確認 するには 手順"
+
+
+def test_repair_is_not_part_of_the_default_chain() -> None:
+    # Default output_filters defaults to repair_simplified_chinese only;
+    # Korean leaks must survive unless the user opts in explicitly.
+    chain = OutputFilterChain(["repair_simplified_chinese"])
+    assert chain.feed("確認 려면", eof=True) == "確認 려면"
+    chain = OutputFilterChain([])
+    assert chain.feed("確認 려면", eof=True) == "確認 려면"
+
+
+def test_bundled_table_is_valid_and_opt_in_only() -> None:
+    raw = json.loads(
+        files("coderouter.data").joinpath("korean_to_japanese.json").read_text("utf-8")
+    )
+    assert isinstance(raw, dict)
+    phrases = raw["phrases"]
+    assert phrases and all(isinstance(k, str) and isinstance(v, str) for k, v in phrases.items())
+    assert all(k != v for k, v in phrases.items())

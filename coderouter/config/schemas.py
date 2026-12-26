@@ -590,7 +590,7 @@ class ProviderConfig(BaseModel):
         description=(
             "Ordered filter chain applied to assistant content. Defaults to "
             "repair_simplified_chinese; an explicit list replaces the default. "
-            "Known: repair_simplified_chinese, strip_thinking, "
+            "Known: repair_simplified_chinese, repair_korean, strip_thinking, "
             "strip_stop_markers, strip_tool_call_xml, repair_byte_fallback."
         ),
     )

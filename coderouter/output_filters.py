@@ -58,6 +58,7 @@ __all__ = [
     "OutputFilter",
     "OutputFilterChain",
     "RepairByteFallbackFilter",
+    "RepairKoreanFilter",
     "RepairSimplifiedChineseFilter",
     "StripStopMarkersFilter",
     "StripThinkingFilter",
@@ -541,24 +542,28 @@ class RepairByteFallbackFilter:
 
 
 def _validated_dictionary_section(
-    data: object, section: str, *, source_length: int | None = None
+    data: object,
+    section: str,
+    *,
+    source_length: int | None = None,
+    filename: str = "simplified_to_japanese.json",
 ) -> dict[str, str]:
     """Return a validated string-to-string section from bundled JSON data."""
     if not isinstance(data, dict):
-        raise ValueError("simplified_to_japanese.json must contain an object")
+        raise ValueError(f"{filename} must contain an object")
     value = data.get(section)
     if not isinstance(value, dict) or not value:
-        raise ValueError(f"simplified_to_japanese.json {section!r} must be a non-empty object")
+        raise ValueError(f"{filename} {section!r} must be a non-empty object")
 
     result: dict[str, str] = {}
     for source, replacement in value.items():
         if not isinstance(source, str) or not isinstance(replacement, str):
-            raise ValueError(f"simplified_to_japanese.json {section!r} must map strings")
+            raise ValueError(f"{filename} {section!r} must map strings")
         if not source or not replacement or source == replacement:
-            raise ValueError(f"invalid simplified-to-Japanese mapping: {source!r}")
+            raise ValueError(f"invalid {filename} mapping: {source!r}")
         if source_length is not None and len(source) != source_length:
             raise ValueError(
-                f"simplified_to_japanese.json {section!r} keys must be {source_length} character(s)"
+                f"{filename} {section!r} keys must be {source_length} character(s)"
             )
         result[source] = replacement
     return result
@@ -658,6 +663,80 @@ class RepairSimplifiedChineseFilter:
         return "".join(out)
 
 
+@lru_cache(maxsize=1)
+def _korean_to_japanese_dictionary() -> tuple[dict[str, str], frozenset[str], int]:
+    """Load and validate the bundled Korean phrase table once per process.
+
+    Hangul is a phonographic script, so a one-to-one glyph mapping like
+    ``simplified_to_japanese.json``'s ``chars`` section would guess a word
+    from a syllable. Only whole observed phrases are mapped here.
+    """
+    raw = json.loads(
+        files("coderouter.data").joinpath("korean_to_japanese.json").read_text("utf-8")
+    )
+    phrases = _validated_dictionary_section(raw, "phrases", filename="korean_to_japanese.json")
+    prefixes = frozenset(source[:length] for source in phrases for length in range(1, len(source)))
+    return phrases, prefixes, max(map(len, phrases))
+
+
+class RepairKoreanFilter:
+    """Repair observed Hangul phrase leaks in Japanese-facing assistant text.
+
+    Counterpart to :class:`RepairSimplifiedChineseFilter` for Korean
+    contamination (e.g. ``려면`` leaking into a Japanese sentence). Because
+    Hangul is phonographic, only whole observed phrases are rewritten via
+    longest-match; single syllables are never touched. Opt-in only (never in
+    the default chain): legitimate Korean output would be rewritten.
+
+    Buffers only a trailing phrase prefix so multi-character phrases are
+    not cut at streaming chunk boundaries.
+    """
+
+    name = "repair_korean"
+
+    def __init__(self) -> None:
+        self.modified: bool = False
+        self._buffer: str = ""
+        self._phrases, self._phrase_prefixes, self._max_phrase_len = _korean_to_japanese_dictionary()
+
+    def feed(self, text: str, *, eof: bool = False) -> str:
+        """Repair text while retaining only incomplete phrase candidates."""
+        buffer = self._buffer + text
+        out: list[str] = []
+        pos = 0
+        end = len(buffer)
+
+        while pos < end:
+            # Hold incomplete trailing candidates so a longer phrase
+            # completing in the next chunk still wins.
+            if (
+                not eof
+                and end - pos < self._max_phrase_len
+                and buffer[pos:] in self._phrase_prefixes
+            ):
+                break
+
+            match: tuple[str, str] | None = None
+            for length in range(min(self._max_phrase_len, len(buffer) - pos), 1, -1):
+                source = buffer[pos : pos + length]
+                replacement = self._phrases.get(source)
+                if replacement is not None:
+                    match = (source, replacement)
+                    break
+            if match is not None:
+                source, replacement = match
+                out.append(replacement)
+                pos += len(source)
+                self.modified = True
+                continue
+
+            out.append(buffer[pos])
+            pos += 1
+
+        self._buffer = "" if eof else buffer[pos:]
+        return "".join(out)
+
+
 def simplified_chinese_sources_in(text: str) -> list[str]:
     """Return dictionary source strings present in ``text``, by first appearance.
 
@@ -699,6 +778,7 @@ KNOWN_FILTERS: dict[str, type[OutputFilter]] = {
     StripToolCallXmlFilter.name: StripToolCallXmlFilter,
     RepairByteFallbackFilter.name: RepairByteFallbackFilter,
     RepairSimplifiedChineseFilter.name: RepairSimplifiedChineseFilter,
+    RepairKoreanFilter.name: RepairKoreanFilter,
 }
 """Registry of string-name → filter class.
 
