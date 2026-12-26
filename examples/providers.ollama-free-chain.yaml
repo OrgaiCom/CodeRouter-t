@@ -38,7 +38,7 @@ providers:
     model: qwen3.5:9b
     paid: false
     timeout_s: 120
-    output_filters: [strip_thinking]   # Qwen 系の <think>...</think> 漏れを除去
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]   # Qwen 系の <think>...</think> 漏れを除去
     capabilities:
       chat: true
       streaming: true
@@ -55,7 +55,7 @@ providers:
     model: gemma4:e4b              # 約 7 GB / より軽くしたければ gemma4:e2b に変更
     paid: false
     timeout_s: 120
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -71,7 +71,7 @@ providers:
     model: qwen3.5:0.8b
     paid: false
     timeout_s: 60
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true

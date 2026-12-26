@@ -294,7 +294,8 @@ def test_output_filters_repair_simplified_chinese_by_default() -> None:
         base_url="http://localhost:11434/v1",
         model="qwen2.5-coder:14b",
     )
-    assert p.output_filters == ["repair_simplified_chinese"]
+    # 2026-12-26 User decision: both repair filters are on by default.
+    assert p.output_filters == ["repair_simplified_chinese", "repair_korean"]
 
 
 def test_output_filters_explicit_empty_list_disables_default_repair() -> None:

@@ -222,7 +222,12 @@ def test_generated_yaml_validates_against_pydantic_schema(tmp_path: Path) -> Non
     assert provider.model == "qwen2.5-coder:14b"
     # Qwen2.5-Coder 系は <think> リークするので output_filters で scrub する
     # (setup.sh の emit_providers_yaml の qwen* ブランチ参照)
-    assert provider.output_filters == ["strip_thinking", "strip_stop_markers"]
+    assert provider.output_filters == [
+        "strip_thinking",
+        "strip_stop_markers",
+        "repair_simplified_chinese",
+        "repair_korean",
+    ]
 
 
 # ======================================================================

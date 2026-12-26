@@ -20,7 +20,7 @@ providers:
     paid: false
     api_key_env: null
     timeout_s: 600
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -35,7 +35,7 @@ providers:
     paid: false
     api_key_env: null
     timeout_s: 600
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -50,7 +50,7 @@ providers:
     paid: false
     api_key_env: null
     timeout_s: 600
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -65,7 +65,7 @@ providers:
     paid: false
     api_key_env: null
     timeout_s: 600
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true

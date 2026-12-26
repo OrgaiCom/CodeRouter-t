@@ -21,9 +21,10 @@ provider chain that scrubs them at the adapter boundary.
 Design decisions
 ----------------
 - Opt-in per provider via ``output_filters: [strip_thinking, ...]``.
-  The sole exception is ``repair_simplified_chinese``: omitting
-  ``output_filters`` defaults to that filter alone, while an explicit
-  ``[]`` — or an explicit list without it — disables it. Every other
+  The exceptions are ``repair_simplified_chinese`` and ``repair_korean``:
+  omitting ``output_filters`` defaults to those two filters (2026-12-26
+  User decision), while an explicit
+  ``[]`` — or an explicit list without them — disables them. Every other
   filter stays opt-in. The existing v0.5-C passive strip remains
   orthogonal, and providers that WANT the thinking track (e.g.
   CodeRouter fronting a reasoning-aware downstream) stay untouched.
@@ -685,11 +686,16 @@ class RepairKoreanFilter:
     Counterpart to :class:`RepairSimplifiedChineseFilter` for Korean
     contamination (e.g. ``려면`` leaking into a Japanese sentence). Because
     Hangul is phonographic, only whole observed phrases are rewritten via
-    longest-match; single syllables are never touched. Opt-in only (never in
-    the default chain): legitimate Korean output would be rewritten.
+    longest-match; single syllables are never touched. Part of the default
+    chain since 2026-12-26 (User decision); a provider can still opt out
+    with an explicit ``output_filters`` list.
 
     Buffers only a trailing phrase prefix so multi-character phrases are
     not cut at streaming chunk boundaries.
+
+    On by default since 2026-12-26 (User decision) alongside
+    ``repair_simplified_chinese``; an explicit ``output_filters`` list
+    still replaces the default, so a provider can opt out.
     """
 
     name = "repair_korean"

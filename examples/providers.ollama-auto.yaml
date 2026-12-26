@@ -44,7 +44,7 @@ providers:
     model: qwen2.5-coder:7b
     paid: false
     timeout_s: 120
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true

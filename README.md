@@ -146,16 +146,17 @@ OPENAI_BASE_URL=http://localhost:8088/v1 OPENAI_API_KEY=dummy your-agent
 | 機能 | 何をしてくれるか |
 |---|---|
 | **`repair_simplified_chinese`** | LLM が日本語応答に混ぜる簡体字を修復 (例: `記載` → `記載`)。**既定 ON** (`output_filters` 省略時) |
+| **`repair_korean`** | 日本語応答に混ざるハングル句を修復 (例: `려면` → `するには`)。**既定 ON** (2026-12-26〜)。単一音節は変換しない |
 | **`strip_thinking`** | `<think>` タグ漏れを除去 |
 | **`strip_stop_markers`** | stop marker 漏れを除去 |
 | **byte-fallback** | `<0xNN>` 形式の壊れたバイト列を修復 |
 
 ```yaml
-# providers.yaml — output_filters は省略すると repair_simplified_chinese のみ
+# providers.yaml — output_filters は省略すると repair_simplified_chinese + repair_korean
 providers:
   - name: ollama-local
-    # output_filters: [repair_simplified_chinese]           # ← 省略時と等価
-    output_filters: [strip_thinking, repair_simplified_chinese]  # 明示時は併記
+    # output_filters: [repair_simplified_chinese, repair_korean]  # ← 省略時と等価
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]  # 明示時は併記
     # output_filters: []                                     # ← 全フィルタ無効
 ```
 
@@ -298,6 +299,7 @@ English: [Quickstart](./docs/start/quickstart.en.md) · [Usage guide](./docs/gui
 | 返信が空 / 意味不明 | Ollama の `num_ctx` が 2048 に切り詰め | [§3](./docs/guides/troubleshooting.md#3-ollama-初心者--サイレント失敗-5-症状-v07-c) |
 | `<think>` タグが漏れる | `output_filters: [strip_thinking]` を付ける | [§3](./docs/guides/troubleshooting.md#3-ollama-初心者--サイレント失敗-5-症状-v07-c) |
 | 中国語っぽい漢字（簡体字）が混ざる | `output_filters` 省略時は `repair_simplified_chinese` が既定ON。明示チェーン時は併記する（明示 `[]` で無効化） | `coderouter-t doctor --check-model` の reasoning-leak プローブが検知してパッチを提案 |
+| ハングル（例: `려면`）が混ざる | `output_filters` 省略時は `repair_korean` が既定ON（2026-12-26〜）。明示チェーン時は [`coderouter/data/korean_to_japanese.json`](./coderouter/data/korean_to_japanese.json) へ句を追記 | 同上 |
 | Claude Code でツール呼び出しがおかしい | tool-call 修復が効いてない | [§4](./docs/guides/troubleshooting.md#4-claude-code-連携で踏みやすい罠-v162-追加) |
 
 `http://localhost:8088/dashboard` を開いておくと、ほとんどの問題が見て 10 秒でわかります。

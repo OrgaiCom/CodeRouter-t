@@ -63,7 +63,7 @@ providers:
     model: qwen3.5:9b
     paid: false
     timeout_s: 120
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -76,7 +76,7 @@ providers:
     model: qwen3-coder:30b
     paid: false
     timeout_s: 300            # 30B は prefill が重いので長め
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -102,7 +102,7 @@ providers:
     model: qwen3.6:35b-a3b
     paid: false
     timeout_s: 300
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -115,7 +115,7 @@ providers:
     model: qwen2.5-coder:7b
     paid: false
     timeout_s: 120
-    output_filters: [strip_thinking]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true

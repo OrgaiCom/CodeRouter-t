@@ -4,9 +4,11 @@
 #
 # Default behavior:
 #   - allow_paid: false  (paid providers are skipped unless ALLOW_PAID=true)
-#   - output_filters: 省略時は [repair_simplified_chinese] が既定で付く。
+#   - output_filters: 省略時は [repair_simplified_chinese, repair_korean]
+#     が既定で付く (2026-12-26 User 裁定で両方とも既定ON)。
 #     明示リストは既定を置換するので、明示チェーンには
-#     repair_simplified_chinese を併記すること (明示 [] で全て無効化できる)
+#     repair_simplified_chinese / repair_korean を併記すること
+#     (明示 [] で全て無効化できる)
 #   - default_profile: 'multi'  (以降は用途別: coding / general / reasoning / multi)
 #
 # To use:
@@ -154,6 +156,7 @@ providers:
     output_filters:
       - strip_thinking             # `<think>...</think>` ブロックは念のため除去
       - repair_simplified_chinese  # 簡体字字形を日本新字体へ修復
+      - repair_korean              # ハングル句の混入を修復 (2026-12-26 既定ON)
     # llama.cpp は `extra_body.options` を受けない (Ollama 専用)、context /
     # max_tokens は server 起動引数 (--ctx-size / --n-predict) で確定済
 
@@ -207,6 +210,7 @@ providers:
     output_filters:
       - strip_thinking                # `<think>...</think>` リーク時の保険
       - repair_simplified_chinese     # 簡体字字形を日本新字体へ修復
+      - repair_korean                 # ハングル句の混入を修復 (2026-12-26 既定ON)
     # context / max_tokens は LM Studio GUI のロード時設定で確定 (32768 推奨)
     # extra_body.options は不要 (Ollama 専用 knob)
 
@@ -243,6 +247,7 @@ providers:
     output_filters:
       - strip_thinking
       - repair_simplified_chinese
+      - repair_korean
 
   # (d) Qwen3.6 35B-A3B Anthropic 互換ルート
   - name: lmstudio-qwen3-6-35b-a3b-anthropic
@@ -286,7 +291,7 @@ providers:
     # not needed here (Qwen2.5 uses <|im_end|> but Ollama's chat template
     # terminates cleanly on it). Run `coderouter doctor --check-model
     # ollama-qwen-coder-7b` to verify the probe agrees.
-    output_filters: [strip_thinking, repair_simplified_chinese]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -305,7 +310,7 @@ providers:
     # v1.0-A: same reasoning as the 7b entry — Qwen2.5-Coder family leaks
     # <think> blocks occasionally. Scrubbing is cheap (single regex-free pass
     # over the stream) so enable it unconditionally on this SKU.
-    output_filters: [strip_thinking, repair_simplified_chinese]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -364,7 +369,7 @@ providers:
   #   #       regardless of what the model emits. Works on every model, at the
   #   #       cost of a single pass over the stream. Prefer this if you also
   #   #       see <|turn|> / <|end|> leakage — add `strip_stop_markers` too.
-  #   output_filters: [strip_thinking, repair_simplified_chinese]
+  #   output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
   #   capabilities:
   #     chat: true
   #     streaming: true
@@ -533,7 +538,7 @@ providers:
     # output が冗長になりがち。240s で大半の Claude Code ターンをカバー。
     timeout_s: 240
     # Qwen 系列共通: <think> リークと stop marker を念のため除去。
-    output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese]
+    output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -564,7 +569,7 @@ providers:
     paid: false
     # 256K context + thinking で長文出力もあり得るので余裕を持たせる
     timeout_s: 240
-    output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese]
+    output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -578,7 +583,7 @@ providers:
     model: qwen3.6:27b
     paid: false
     timeout_s: 180
-    output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese]
+    output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -862,7 +867,7 @@ providers:
   #   model: hf.co/unsloth/Qwen3-Coder-480B-A35B-Instruct-GGUF:Q4_K_M
   #   paid: false
   #   timeout_s: 300
-  #   output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese]
+  #   output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese, repair_korean]
   #   capabilities:
   #     chat: true
   #     streaming: true
@@ -887,7 +892,7 @@ providers:
   #   paid: false
   #   timeout_s: 240
   #   # GLM 系も <think> を出すので scrub 推奨
-  #   output_filters: [strip_thinking, repair_simplified_chinese]
+  #   output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
   #   capabilities:
   #     chat: true
   #     streaming: true
@@ -906,7 +911,7 @@ providers:
   #   model: hf.co/REPLACE_ME/Qwen3-Opus-Distill-30B-GGUF:Q4_K_M
   #   paid: false
   #   timeout_s: 240
-  #   output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese]
+  #   output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese, repair_korean]
   #   capabilities:
   #     chat: true
   #     streaming: true
@@ -983,7 +988,7 @@ providers:
     timeout_s: 120
     # v1.0-A: filter chain turned on. Same shape as production
     # `ollama-qwen-coder-7b`.
-    output_filters: [strip_thinking, repair_simplified_chinese]
+    output_filters: [strip_thinking, repair_simplified_chinese, repair_korean]
     # v1.0-B + v1.0-C: both Ollama knobs declared at the patch defaults
     # the doctor would emit. After applying these, doctor probes should
     # return OK instead of NEEDS_TUNING on scenarios B and C.

@@ -579,17 +579,20 @@ class ProviderConfig(BaseModel):
 
     # v1.0-A: declarative output cleaning chain. Names map to filter
     # implementations in ``coderouter/output_filters.py``. Omitted entries
-    # default to ``repair_simplified_chinese`` so Japanese-facing output is
-    # repaired safely. An explicit list replaces that default: use ``[]`` to
-    # opt out, or include ``repair_simplified_chinese`` alongside other
+    # default to ``repair_simplified_chinese`` + ``repair_korean`` so
+    # Japanese-facing output is repaired safely (2026-12-26 User decision:
+    # both repair filters are on by default). An explicit list replaces that
+    # default: use ``[]`` to
+    # opt out, or include the repair filters alongside other
     # filters. Applied at the adapter boundary on both streaming and
     # non-streaming paths; stateful across SSE chunk boundaries. Unknown
     # names fail at load.
     output_filters: list[str] = Field(
-        default_factory=lambda: ["repair_simplified_chinese"],
+        default_factory=lambda: ["repair_simplified_chinese", "repair_korean"],
         description=(
             "Ordered filter chain applied to assistant content. Defaults to "
-            "repair_simplified_chinese; an explicit list replaces the default. "
+            "repair_simplified_chinese and repair_korean; an explicit list "
+            "replaces the default. "
             "Known: repair_simplified_chinese, repair_korean, strip_thinking, "
             "strip_stop_markers, strip_tool_call_xml, repair_byte_fallback."
         ),

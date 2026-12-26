@@ -163,7 +163,7 @@ providers:
         num_ctx: 8192
         num_predict: 1024
     # Qwen 系は <think> リーク、stop marker 漏れがあるので scrub 推奨。
-    output_filters: [strip_thinking, strip_stop_markers]
+    output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true
@@ -181,7 +181,7 @@ providers:
       options:
         num_ctx: 8192
         num_predict: 1024
-    output_filters: [strip_thinking, strip_stop_markers]
+    output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese, repair_korean]
     capabilities:
       chat: true
       streaming: true

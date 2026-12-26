@@ -404,8 +404,9 @@ emit_providers_yaml() {
             # Qwen 系は <think>...</think> を content にリークすることが
             # あるので strip_thinking を default で有効化。Qwen3.6 系は
             # stop marker (<|im_end|> 等) もリークし得るので strip_stop_markers
-            # も併用。
-            output_filters_line="    output_filters: [strip_thinking, strip_stop_markers]"
+            # も併用。簡体字・ハングルの repair は 2026-12-26 User 裁定で
+            # 既定ON (明示リストは既定を置換するためここにも併記する)。
+            output_filters_line="    output_filters: [strip_thinking, strip_stop_markers, repair_simplified_chinese, repair_korean]"
             ;;
         *)
             # Gemma 4 等は output_filters 不要 — Ollama の chat template が

@@ -55,11 +55,11 @@ def test_repair_holds_only_phrase_prefixes_across_chunks() -> None:
     assert "".join(pieces) == "確認 するには 手順"
 
 
-def test_repair_is_not_part_of_the_default_chain() -> None:
-    # Default output_filters defaults to repair_simplified_chinese only;
-    # Korean leaks must survive unless the user opts in explicitly.
-    chain = OutputFilterChain(["repair_simplified_chinese"])
-    assert chain.feed("確認 려면", eof=True) == "確認 려면"
+def test_repair_korean_is_part_of_the_default_chain() -> None:
+    # 2026-12-26 User decision: both repair filters are on by default.
+    # An explicit list still replaces the default (opt-out stays possible).
+    chain = OutputFilterChain(["repair_simplified_chinese", "repair_korean"])
+    assert chain.feed("確認 려면", eof=True) == "確認 するには"
     chain = OutputFilterChain([])
     assert chain.feed("確認 려면", eof=True) == "確認 려면"
 
