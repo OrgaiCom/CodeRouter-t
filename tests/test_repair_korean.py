@@ -99,3 +99,13 @@ def test_bundled_table_is_valid_and_opt_in_only() -> None:
     phrases = raw["phrases"]
     assert phrases and all(isinstance(k, str) and isinstance(v, str) for k, v in phrases.items())
     assert all(k != v for k, v in phrases.items())
+
+
+def test_repair_rewrites_20261231_observed_leak() -> None:
+    # 2026-12-31: observed leak in an assistant response about SsssEditor:
+    # "残부와" (U+6B8B U+BD80 U+C640) instead of "残部と".
+    src = "tests_ssss.c の残부와 ssss.c 該当箇所を読みます。"
+    expected = "tests_ssss.c の残部と ssss.c 該当箇所を読みます。"
+    output, modified = _repair(src)
+    assert output == expected
+    assert modified is True
