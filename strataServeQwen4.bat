@@ -110,7 +110,7 @@ if not "%EXPECTED_SHARD2%"=="%STRATA_MODEL_PATH%" if not exist "%EXPECTED_SHARD2
     exit /b 1
 )
 
-call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3328 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --set pool_workers=16 --set pool_affinity=all --yes --no-tui
+call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=3328 --set vram_reserve_mib=256 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --set pool_workers=16 --set pool_affinity=all --yes --no-tui --access local
 exit /b %errorlevel%
 
 endlocal
