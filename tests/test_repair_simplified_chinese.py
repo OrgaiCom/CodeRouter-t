@@ -71,6 +71,18 @@ def test_repair_rewrites_newly_added_simplified_entries() -> None:
         assert modified is True
 
 
+def test_repair_rewrites_20270101_observed_leak() -> None:
+    # 2027-01-01: observed leak in an assistant response about git submodules:
+    # Simplified adverb "仍未" (U+4ECD U+672A, "still not") leaked
+    # into Japanese inside "仍未表示" (U+4ECD U+672A U+8868 U+793A);
+    # the new phrase mapping 仍未 -> 未 repairs it.
+    src = "Source Controlパネルに仍未表示の場合は `Developer: Reload Window` を実行してください（クローン後に自動検出されない既知の挙動です）。"
+    expected = "Source Controlパネルに未表示の場合は `Developer: Reload Window` を実行してください（クローン後に自動検出されない既知の挙動です）。"
+    output, modified = _repair(src)
+    assert output == expected
+    assert modified is True
+
+
 def test_repair_leaves_ambiguous_single_characters_unchanged() -> None:
     output, modified = _repair("发复历准并干后")
     assert output == "发复历准并干后"
@@ -200,7 +212,7 @@ def test_character_sources_do_not_collide_with_euc_jp_except_documented() -> Non
 
 def test_phrase_dictionary_shape_and_japanese_replacements() -> None:
     """Phrase keys are >= 2 chars and replacements are Japanese-form strings
-    (cp932-encodable). Five keys (``基准``/``我的``/``并列``/``并行``/``合并``) are
+    (cp932-encodable). Six keys (``基准``/``我的``/``并列``/``并行``/``合并``/``仍未``) are
     themselves cp932-encodable because their glyphs are shared with
     Japanese — those entries are intentional normalization, pinned here so
     the encodable set cannot grow unnoticed."""
@@ -217,4 +229,4 @@ def test_phrase_dictionary_shape_and_japanese_replacements() -> None:
         except UnicodeEncodeError:
             continue
         encodable.add(source)
-    assert encodable == {"基准", "我的", "并列", "并行", "合并"}
+    assert encodable == {"基准", "我的", "并列", "并行", "合并", "仍未"}
