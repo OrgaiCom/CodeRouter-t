@@ -26,7 +26,7 @@ echo Context     : %STRATA_CONTEXT%
 echo KV          : %STRATA_KV%
 echo Vision      : off
 echo Parallel    : 1
-echo Tuning      : expert-cache 4096 MiB fixed, vram reserve 0 MiB, prefill 8192
+echo Tuning      : expert-cache 4096 MiB fixed, vram reserve 64 MiB, prefill auto
 echo MTP         : %STRATA_MTP_FLAG% (sidecar %STRATA_MTP_SIDECAR%)
 echo RAM copy    : STRATA_RESIDENT_HEADROOM_GIB=3
 echo CPU pool    : workers 14, affinity all
@@ -53,7 +53,7 @@ if not "%EXPECTED_SHARD2%"=="%STRATA_MODEL_PATH%" if not exist "%EXPECTED_SHARD2
     exit /b 1
 )
 
-call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=4096 --set vram_reserve_mib=0 --set prefill=8192 --set STRATA_RESIDENT_HEADROOM_GIB=3 --set pool_workers=14 --set pool_affinity=all --yes --access local --tune skip
+call strata launch --family qwen4-35b-a3b --model ud-q4_k_xl --model-path "%STRATA_MODEL_PATH%" --context %STRATA_CONTEXT% --kv %STRATA_KV% --vision off --parallel 1 --port %LLAMA_PORT% --data-dir "%STRATA_DATA_DIR%" %STRATA_MTP_FLAG% --set expert-cache=4096 --set vram_reserve_mib=64 --set prefill=auto --set STRATA_RESIDENT_HEADROOM_GIB=3 --set pool_workers=14 --set pool_affinity=all --yes --access local
 exit /b %errorlevel%
 
 endlocal
