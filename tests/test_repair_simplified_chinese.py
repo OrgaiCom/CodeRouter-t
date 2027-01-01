@@ -83,6 +83,16 @@ def test_repair_rewrites_20270101_observed_leak() -> None:
     assert modified is True
 
 
+def test_repair_rewrites_20270101_observed_leak_2() -> None:
+    # 2027-01-01: observed leak in an assistant response:
+    # "答案是" (U+7B54 U+6848 U+662F) repaired to "答えは" (U+7B54 U+3048 U+306F).
+    src = "答案是：**スクリプト化すべきです**。"
+    expected = "答えは：**スクリプト化すべきです**。"
+    output, modified = _repair(src)
+    assert output == expected
+    assert modified is True
+
+
 def test_repair_leaves_ambiguous_single_characters_unchanged() -> None:
     output, modified = _repair("发复历准并干后")
     assert output == "发复历准并干后"
@@ -212,7 +222,7 @@ def test_character_sources_do_not_collide_with_euc_jp_except_documented() -> Non
 
 def test_phrase_dictionary_shape_and_japanese_replacements() -> None:
     """Phrase keys are >= 2 chars and replacements are Japanese-form strings
-    (cp932-encodable). Six keys (``基准``/``我的``/``并列``/``并行``/``合并``/``仍未``) are
+    (cp932-encodable). Seven keys (``基准``/``我的``/``并列``/``并行``/``合并``/``仍未``/``答案是``) are
     themselves cp932-encodable because their glyphs are shared with
     Japanese — those entries are intentional normalization, pinned here so
     the encodable set cannot grow unnoticed."""
@@ -229,4 +239,4 @@ def test_phrase_dictionary_shape_and_japanese_replacements() -> None:
         except UnicodeEncodeError:
             continue
         encodable.add(source)
-    assert encodable == {"基准", "我的", "并列", "并行", "合并", "仍未"}
+    assert encodable == {"基准", "我的", "并列", "并行", "合并", "仍未", "答案是"}
